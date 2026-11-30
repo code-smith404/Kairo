@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: ["rust-rewrite", "main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libudev-dev libinput-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libwayland-dev wayland-protocols libgbm-dev libegl-dev libgles-dev \
+            libseat-dev libdrm-dev libgl1-mesa-dri libegl-mesa0 xvfb pkg-config
+
+      - name: Format
+        id: fmt
+        run: set -o pipefail; cargo fmt --all -- --check 2>&1 | tee /tmp/fmt.log
+
+      - name: Clippy
+        id: clippy
+        run: set -o pipefail; cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee /tmp/clippy.log
+
+      - name: Build (debug)
+        id: build
+        run: set -o pipefail; cargo build --workspace 2>&1 | tee /tmp/build.log
+
+      - name: Tests
+        id: test
+        run: set -o pipefail; cargo test --workspace 2>&1 | tee /tmp/test.log
+
+      - name: Smoke test (headless winit)
+        id: smoke
+        if: ${{ hashFiles('crates/kairo-compositor/Cargo.toml') != '' }}
+        run: set -o pipefail; xvfb-run -a ./target/debug/kairo --winit --smoke-test-ms 4000 2>&1 | tee /tmp/smoke.log
+
+      - name: Publish run report to ci-logs branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R_FMT: ${{ steps.fmt.outcome }}
+          R_CLIPPY: ${{ steps.clippy.outcome }}
+          R_BUILD: ${{ steps.build.outcome }}
+          R_TEST: ${{ steps.test.outcome }}
+          R_SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          mkdir -p /tmp/report
+          python3 - <<'PY' > /tmp/report/last-run.json
+          import json, os
+          names = ["fmt", "clippy", "build", "test", "smoke"]
+          steps = {n: os.environ.get("R_" + n.upper(), "unknown") for n in names}
+          tails = {}
+          for n in names:
+              p = "/tmp/%s.log" % n
+              if os.path.exists(p):
+                  try:
+                      txt = open(p, encoding="utf-8", errors="replace").read()
+                  except Exception:
+                      txt = ""
+                  tails[n] = txt[-8000:]
+          json.dump(
+              {
+                  "run_id": os.environ.get("GITHUB_RUN_ID"),
+                  "sha": os.environ.get("GITHUB_SHA"),
+                  "ref": os.environ.get("GITHUB_REF"),
+                  "steps": steps,
+                  "log_tails": tails,
+              },
+              open("/tmp/report/last-run.json", "w"),
+              indent=1,
+          )
+          PY
+          cd /tmp/report
+          git init -q
+          git config user.email "ci@kairo.invalid"
+          git config user.name "kairo-ci"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q origin ci-logs 2>/dev/null || true
+          if git rev-parse -q --verify FETCH_HEAD >/dev/null 2>&1; then
+            git checkout -q -B ci-logs FETCH_HEAD
+          else
+            git checkout -q --orphan ci-logs
+          fi
+          mkdir -p .github/ci
+          cp /tmp/report/last-run.json .github/ci/last-run.json
+          git add -A
+          git commit -q -m "ci: run report for ${GITHUB_SHA}" || true
+          git push -q -f origin ci-logs:ci-logs
