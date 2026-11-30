@@ -25,7 +25,7 @@ impl Mods {
         if s.is_empty() || s.eq_ignore_ascii_case("none") {
             return Ok(m);
         }
-        for token in s.split(|c| c == '+' || c == ',') {
+        for token in s.split(['+', ',']) {
             let t = token.trim();
             if t.is_empty() {
                 continue;
@@ -53,7 +53,10 @@ pub enum KeySpec {
 pub fn parse_key(s: &str) -> Result<KeySpec, String> {
     let t = s.trim();
     if let Some(code) = t.strip_prefix("code:") {
-        let c: u32 = code.trim().parse().map_err(|_| format!("invalid keycode '{t}'"))?;
+        let c: u32 = code
+            .trim()
+            .parse()
+            .map_err(|_| format!("invalid keycode '{t}'"))?;
         return Ok(KeySpec::Code(c));
     }
     if t.is_empty() {
@@ -139,9 +142,7 @@ pub fn parse_action(name: &str, args: &[String]) -> Result<Action, String> {
         "view_tag" | "viewtags" => Ok(Action::ViewTag(parse_tag(arg(0))?)),
         "toggle_view_tag" | "toggletags" => Ok(Action::ToggleViewTag(parse_tag(arg(0))?)),
         "move_to_tag" | "movetags" | "tagwindow" => Ok(Action::MoveToTag(parse_tag(arg(0))?)),
-        "toggle_window_tag" | "toggletagwindow" => {
-            Ok(Action::ToggleWindowTag(parse_tag(arg(0))?))
-        }
+        "toggle_window_tag" | "toggletagwindow" => Ok(Action::ToggleWindowTag(parse_tag(arg(0))?)),
         "next_layout" | "setlayoutnext" => Ok(Action::NextLayout),
         "prev_layout" | "setlayoutprev" => Ok(Action::PrevLayout),
         "set_layout" | "setlayout" => {
@@ -166,7 +167,7 @@ pub fn parse_action(name: &str, args: &[String]) -> Result<Action, String> {
         "restore" => Ok(Action::Restore),
         "toggle_global" | "toggleglobal" => Ok(Action::ToggleGlobal),
         "toggle_overlay" | "toggleoverlay" => Ok(Action::ToggleOverlay),
-        "scratchpad" | "togglescratchpad" => {
+        "scratchpad" | "togglescratchpad" | "toggle_scratchpad" => {
             let name = arg(0).trim();
             if name.is_empty() {
                 return Err("scratchpad requires a name argument".to_string());
@@ -234,7 +235,12 @@ pub struct KeyBindingSpec {
     pub args: Vec<String>,
 }
 
-fn spec(mods: &'static str, key: &'static str, action: &'static str, args: &[&str]) -> KeyBindingSpec {
+fn spec(
+    mods: &'static str,
+    key: &'static str,
+    action: &'static str,
+    args: &[&str],
+) -> KeyBindingSpec {
     KeyBindingSpec {
         mods,
         key,
@@ -325,7 +331,10 @@ mod tests {
 
     #[test]
     fn key_parse() {
-        assert_eq!(parse_key(" Return ").unwrap(), KeySpec::Name("Return".into()));
+        assert_eq!(
+            parse_key(" Return ").unwrap(),
+            KeySpec::Name("Return".into())
+        );
         assert_eq!(parse_key("code:24").unwrap(), KeySpec::Code(24));
         assert!(parse_key("code:xyz").is_err());
         assert!(parse_key("").is_err());

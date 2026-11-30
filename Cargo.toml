@@ -10,23 +10,10 @@ repository = "https://github.com/code-smith404/Kairo"
 
 [workspace.dependencies]
 kairo-common = { path = "crates/kairo-common" }
-kairo-layout = { path = "crates/kairo-layout" }
-kairo-config = { path = "crates/kairo-config" }
-kairo-window = { path = "crates/kairo-window" }
-kairo-tags = { path = "crates/kairo-tags" }
 kairo-input = { path = "crates/kairo-input" }
-kairo-anim = { path = "crates/kairo-anim" }
-kairo-render = { path = "crates/kairo-render" }
-kairo-ipc = { path = "crates/kairo-ipc" }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
 toml = "0.9"
 thiserror = "2.0"
-regex = "1.11"
-tokio = { version = "1.45", features = ["rt", "rt-multi-thread", "net", "io-util", "macros", "time", "sync"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-smithay = "0.7"
 
 [profile.release]
 opt-level = 3
