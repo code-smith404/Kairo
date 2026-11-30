@@ -33,7 +33,7 @@ pub struct Size {
 }
 
 impl Size {
-    pub fn new(w: i32, h: i32) -> Self {
+    pub const fn new(w: i32, h: i32) -> Self {
         Size { w, h }
     }
 
@@ -50,7 +50,7 @@ pub struct Rect {
 }
 
 impl Rect {
-    pub fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Rect {
             loc: Point { x, y },
             size: Size { w, h },
@@ -194,29 +194,19 @@ pub enum MasterPosition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutKind {
     /// `tile`, `center_tile`, `right_tile`, `vertical_tile`
-    MasterStack {
-        master: MasterPosition,
-    },
+    MasterStack { master: MasterPosition },
     /// `scroller` / `vertical_scroller`
-    Scroller {
-        vertical: bool,
-    },
+    Scroller { vertical: bool },
     /// `monocle`
     Monocle,
     /// `dwindle`
     Dwindle,
     /// `grid` / `vertical_grid`
-    Grid {
-        vertical: bool,
-    },
+    Grid { vertical: bool },
     /// `deck` / `vertical_deck`
-    Deck {
-        vertical: bool,
-    },
+    Deck { vertical: bool },
     /// `fair` / `vertical_fair`
-    Fair {
-        vertical: bool,
-    },
+    Fair { vertical: bool },
 }
 
 impl Default for LayoutKind {
@@ -371,7 +361,7 @@ mod tests {
     fn layout_kind_names_round_trip() {
         for name in LayoutKind::all_names() {
             let kind = LayoutKind::from_name(name).expect("known name");
-            assert_eq!(kind.name(), name, "round trip for {name}");
+            assert_eq!(kind.name(), *name, "round trip for {name}");
         }
         assert!(LayoutKind::from_name("nonsense").is_none());
     }

@@ -166,7 +166,10 @@ fn master_stack(
     // the other region so no window is ever dropped.
     let mut regions: Vec<(Rect, &[WindowId])> = Vec::with_capacity(3);
     match master {
-        MasterPosition::Left | MasterPosition::Right | MasterPosition::Top | MasterPosition::Bottom => {
+        MasterPosition::Left
+        | MasterPosition::Right
+        | MasterPosition::Top
+        | MasterPosition::Bottom => {
             let (main_region, stack_region) = match master {
                 MasterPosition::Left => (
                     Rect::new(area.x(), area.y(), main_ext, area.h()),
@@ -196,9 +199,32 @@ fn master_stack(
             }
         }
         MasterPosition::Center => {
-            let side = ((area.w() - main_ext).max(0)) / 2;
-            if side == 0 {
+            // MangoWM's center tile degenerates to the plain arrangement
+            // when there are fewer than three windows.
+            let side = if windows.len() <= 2 {
+                0
+            } else {
+                ((area.w() - main_ext).max(0)) / 2
+            };
+            if side == 0 && windows.len() > 2 {
                 regions.push((area, windows));
+            } else if side == 0 {
+                if rest.is_empty() {
+                    regions.push((area, main_wins));
+                } else if mc == 0 {
+                    regions.push((area, rest));
+                } else {
+                    let (main_region, stack_region) = if matches!(master, MasterPosition::Center) {
+                        (
+                            Rect::new(area.x(), area.y(), main_ext, area.h()),
+                            Rect::new(area.x() + main_ext, area.y(), area.w() - main_ext, area.h()),
+                        )
+                    } else {
+                        unreachable!()
+                    };
+                    regions.push((main_region, main_wins));
+                    regions.push((stack_region, rest));
+                }
             } else {
                 let center = Rect::new(area.x() + side, area.y(), area.w() - 2 * side, area.h());
                 let left = Rect::new(area.x(), area.y(), side, area.h());
@@ -235,13 +261,12 @@ fn master_stack(
     out
 }
 
-fn scroller(
-    state: &LayoutState,
-    windows: &[WindowId],
-    area: Rect,
-    vertical: bool,
-) -> Vec<Tile> {
-    let axis = if vertical { Axis::Vertical } else { Axis::Horizontal };
+fn scroller(state: &LayoutState, windows: &[WindowId], area: Rect, vertical: bool) -> Vec<Tile> {
+    let axis = if vertical {
+        Axis::Vertical
+    } else {
+        Axis::Horizontal
+    };
     let ext = axis.extent(area.size);
     let structs = state.scroller_structs.max(0);
     let usable = (ext - 2 * structs).max(0) as f32;
@@ -347,7 +372,7 @@ fn grid(windows: &[WindowId], area: Rect, vertical: bool) -> Vec<Tile> {
                 ),
             };
             out.push(Tile {
-                window: windows[idx + j],
+                window: windows[idx],
                 rect,
                 stacked_with: Vec::new(),
             });
@@ -357,12 +382,7 @@ fn grid(windows: &[WindowId], area: Rect, vertical: bool) -> Vec<Tile> {
     out
 }
 
-fn deck(
-    state: &LayoutState,
-    windows: &[WindowId],
-    area: Rect,
-    vertical: bool,
-) -> Vec<Tile> {
+fn deck(state: &LayoutState, windows: &[WindowId], area: Rect, vertical: bool) -> Vec<Tile> {
     let mc = state.master_count.min(windows.len());
     let (main_wins, rest) = windows.split_at(mc);
     let ext = if vertical { area.h() } else { area.w() };
@@ -380,7 +400,11 @@ fn deck(
             Rect::new(area.x() + main_ext, area.y(), area.w() - main_ext, area.h()),
         )
     };
-    let master_axis = if vertical { Axis::Horizontal } else { Axis::Vertical };
+    let master_axis = if vertical {
+        Axis::Horizontal
+    } else {
+        Axis::Vertical
+    };
     let mut out = Vec::with_capacity(windows.len());
     for (i, rect) in split_evenly(master_region, master_axis, main_wins.len())
         .into_iter()
@@ -428,14 +452,20 @@ fn fair(windows: &[WindowId], area: Rect, vertical: bool) -> Vec<Tile> {
     let extra = n % group_count;
     let mut out = Vec::with_capacity(n);
     let mut idx = 0;
-    for (i, region) in split_evenly(area, group_axis, group_count).into_iter().enumerate() {
+    for (i, region) in split_evenly(area, group_axis, group_count)
+        .into_iter()
+        .enumerate()
+    {
         let count = base + if i < extra { 1 } else { 0 };
         if count == 0 {
             continue;
         }
         let slice = &windows[idx..idx + count];
         idx += count;
-        for (j, rect) in split_evenly(region, inner_axis, count).into_iter().enumerate() {
+        for (j, rect) in split_evenly(region, inner_axis, count)
+            .into_iter()
+            .enumerate()
+        {
             out.push(Tile {
                 window: slice[j],
                 rect,
@@ -468,6 +498,15 @@ mod tests {
     }
 
     fn assert_partition(tiles: &[Tile], windows: &[WindowId], area: Rect) {
+        assert_partition_named(tiles, windows, area, "unnamed");
+    }
+
+    fn stacked_pair(tiles: &[Tile], i: usize, j: usize) -> bool {
+        tiles[i].stacked_with.contains(&tiles[j].window)
+            || tiles[j].stacked_with.contains(&tiles[i].window)
+    }
+
+    fn assert_partition_named(tiles: &[Tile], windows: &[WindowId], area: Rect, label: &str) {
         assert_eq!(tiles.len(), windows.len());
         let mut covered = 0i64;
         for (i, t) in tiles.iter().enumerate() {
@@ -479,27 +518,50 @@ mod tests {
                 t.rect,
                 area
             );
-            covered += t.rect.area();
-            for other in tiles.iter().skip(i + 1) {
+            // Windows stacked on the same rect (monocle/deck tabs) are
+            // counted once.
+            if !(0..i).any(|k| stacked_pair(tiles, k, i)) {
+                covered += t.rect.area();
+            }
+            for j in i + 1..tiles.len() {
+                if stacked_pair(tiles, i, j) {
+                    assert_eq!(
+                        t.rect, tiles[j].rect,
+                        "stacked tiles {i} and {j} must share a rect"
+                    );
+                    continue;
+                }
                 assert!(
-                    t.rect.intersection(&other.rect).is_none(),
-                    "tiles {i} and {} overlap: {:?} {:?}",
-                    i,
+                    t.rect.intersection(&tiles[j].rect).is_none(),
+                    "tiles {i} and {j} overlap: {:?} {:?}",
                     t.rect,
-                    other.rect
+                    tiles[j].rect
                 );
             }
         }
-        assert_eq!(covered, area.area(), "tiles do not exactly cover the area");
+        assert_eq!(
+            covered,
+            area.area(),
+            "tiles do not exactly cover the area in {label}"
+        );
     }
 
     fn assert_disjoint_and_inside(tiles: &[Tile], windows: &[WindowId], area: Rect) {
         assert_eq!(tiles.len(), windows.len());
         for (i, t) in tiles.iter().enumerate() {
             assert!(t.rect.size.is_positive());
-            assert!(area.intersection(&t.rect) == Some(t.rect), "tile {i} outside");
-            for other in tiles.iter().skip(i + 1) {
-                assert!(t.rect.intersection(&other.rect).is_none(), "overlap at {i}");
+            assert!(
+                area.intersection(&t.rect) == Some(t.rect),
+                "tile {i} outside"
+            );
+            for j in i + 1..tiles.len() {
+                if stacked_pair(tiles, i, j) {
+                    continue;
+                }
+                assert!(
+                    t.rect.intersection(&tiles[j].rect).is_none(),
+                    "overlap at {i}"
+                );
             }
         }
     }
@@ -527,7 +589,8 @@ mod tests {
             for n in [2usize, 3, 5, 7, 9] {
                 let st = LayoutState::new(kind);
                 let tiles = arrange(&st, &ids(n), AREA, OPTS);
-                assert_partition(&tiles, &ids(n), AREA);
+                let label = format!("{kind:?} n={n}");
+                assert_partition_named(&tiles, &ids(n), AREA, &label);
             }
         }
     }
@@ -547,7 +610,10 @@ mod tests {
     #[test]
     fn gaps_keep_tiles_inside_and_disjoint() {
         let opts = LayoutOpts {
-            gaps: Gaps { inner: 8, outer: 10 },
+            gaps: Gaps {
+                inner: 8,
+                outer: 10,
+            },
         };
         for kind in all_kinds() {
             if matches!(kind, LayoutKind::Scroller { .. }) {
@@ -560,7 +626,10 @@ mod tests {
                 assert!(inner_area.intersection(&t.rect) == Some(t.rect), "{kind:?}");
             }
             for (i, a) in tiles.iter().enumerate() {
-                for b in tiles.iter().skip(i + 1) {
+                for (j, b) in tiles.iter().enumerate().skip(i + 1) {
+                    if stacked_pair(&tiles, i, j) {
+                        continue;
+                    }
                     assert!(a.rect.intersection(&b.rect).is_none(), "{kind:?}");
                 }
             }
@@ -642,7 +711,11 @@ mod tests {
         // width = (1920 - 40) * 0.5 = 940
         assert_eq!(tiles[1].rect.w(), 940);
         assert_eq!(tiles[1].rect.x(), 20);
-        assert_eq!(tiles[0].rect.right(), 20, "window 0 scrolled out to the left");
+        assert_eq!(
+            tiles[0].rect.right(),
+            20,
+            "window 0 scrolled out to the left"
+        );
         assert!(
             tiles[3].rect.right() > AREA.right(),
             "window 3 extends past the right edge"

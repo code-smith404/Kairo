@@ -19,6 +19,7 @@ pub enum ConfigError {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Config {
     pub input: InputConfig,
     pub layout: LayoutConfig,
@@ -97,6 +98,7 @@ pub struct AnimationsConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct AutostartConfig {
     pub commands: Vec<String>,
     pub environment: HashMap<String, String>,
@@ -147,7 +149,7 @@ pub struct RulesConfig {
 
 /// A window rule; `app_id`/`title` are regular expressions, matching
 /// MangoWM. All provided matchers must match for the rule to apply.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowRule {
     pub app_id: Option<String>,
@@ -171,6 +173,7 @@ pub struct WindowRule {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct SwallowRule {
     pub parent_app_id: String,
     pub child_app_id: String,
@@ -202,25 +205,6 @@ pub struct LauncherConfig {
 pub struct LoggingConfig {
     pub level: String,
     pub file: Option<String>,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Config {
-            input: InputConfig::default(),
-            layout: LayoutConfig::default(),
-            appearance: AppearanceConfig::default(),
-            animations: AnimationsConfig::default(),
-            autostart: AutostartConfig::default(),
-            bindings: BindingsConfig::default(),
-            scratchpads: HashMap::new(),
-            rules: RulesConfig::default(),
-            ipc: IpcConfig::default(),
-            xwayland: XWaylandConfig::default(),
-            launcher: LauncherConfig::default(),
-            logging: LoggingConfig::default(),
-        }
-    }
 }
 
 impl Default for InputConfig {
@@ -290,15 +274,6 @@ impl Default for AnimationsConfig {
     }
 }
 
-impl Default for AutostartConfig {
-    fn default() -> Self {
-        AutostartConfig {
-            commands: Vec::new(),
-            environment: HashMap::new(),
-        }
-    }
-}
-
 impl Default for BindingsConfig {
     fn default() -> Self {
         BindingsConfig {
@@ -364,15 +339,6 @@ impl Default for ScratchpadConfig {
     }
 }
 
-impl Default for SwallowRule {
-    fn default() -> Self {
-        SwallowRule {
-            parent_app_id: String::new(),
-            child_app_id: String::new(),
-        }
-    }
-}
-
 impl Default for IpcConfig {
     fn default() -> Self {
         IpcConfig {
@@ -419,15 +385,16 @@ impl Config {
     /// not exist yet. Returns the config plus validation warnings.
     pub fn load_or_create_default(path: &Path) -> Result<(Config, Vec<String>), ConfigError> {
         if !path.exists() {
-            if let Some(parent) = path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)?;
-                }
+            if let Some(parent) = path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                std::fs::create_dir_all(parent)?;
             }
             std::fs::write(path, Config::default_toml())?;
         }
         let config = Config::load(path)?;
-        Ok((config, config.validate()))
+        let warnings = config.validate();
+        Ok((config, warnings))
     }
 
     /// The default configuration serialized as TOML (used for the initial
@@ -513,15 +480,15 @@ impl Config {
                     "rules.window[{i}]: no app_id or title matcher; matches every window"
                 ));
             }
-            if let Some(tag) = rule.tag {
-                if tag < 1 || tag as usize > TAG_COUNT {
-                    warnings.push(format!("rules.window[{i}]: tag {tag} out of range"));
-                }
+            if let Some(tag) = rule.tag
+                && (tag < 1 || tag as usize > TAG_COUNT)
+            {
+                warnings.push(format!("rules.window[{i}]: tag {tag} out of range"));
             }
-            if let Some(op) = rule.opacity {
-                if !(0.0..=1.0).contains(&op) {
-                    warnings.push(format!("rules.window[{i}]: opacity {op} out of range"));
-                }
+            if let Some(op) = rule.opacity
+                && !(0.0..=1.0).contains(&op)
+            {
+                warnings.push(format!("rules.window[{i}]: opacity {op} out of range"));
             }
         }
         for (i, rule) in self.rules.swallow.iter().enumerate() {
@@ -610,7 +577,7 @@ impl FileWatcher {
             .and_then(|md| md.modified().ok().map(|t| (t, md.len())));
         match (&self.last, &current) {
             (None, cur) => {
-                self.last = cur.clone();
+                self.last = *cur;
                 false
             }
             (Some(prev), Some(cur)) => {
@@ -694,41 +661,54 @@ pub mod mango {
                 config.animations.type_close = value.to_string();
                 true
             }
-            "animation_duration_open" => {
-                value.parse().map(|v| config.animations.duration_open = v).is_ok()
-            }
-            "animation_duration_close" => {
-                value.parse().map(|v| config.animations.duration_close = v).is_ok()
-            }
-            "animation_duration_move" => {
-                value.parse().map(|v| config.animations.duration_move = v).is_ok()
-            }
-            "animation_duration_tag" => {
-                value.parse().map(|v| config.animations.duration_tag = v).is_ok()
-            }
-            "animation_duration_focus" => {
-                value.parse().map(|v| config.animations.duration_focus = v).is_ok()
-            }
+            "animation_duration_open" => value
+                .parse()
+                .map(|v| config.animations.duration_open = v)
+                .is_ok(),
+            "animation_duration_close" => value
+                .parse()
+                .map(|v| config.animations.duration_close = v)
+                .is_ok(),
+            "animation_duration_move" => value
+                .parse()
+                .map(|v| config.animations.duration_move = v)
+                .is_ok(),
+            "animation_duration_tag" => value
+                .parse()
+                .map(|v| config.animations.duration_tag = v)
+                .is_ok(),
+            "animation_duration_focus" => value
+                .parse()
+                .map(|v| config.animations.duration_focus = v)
+                .is_ok(),
             "fade_in" => set_bool(&mut config.animations.fade_in, value),
             "fade_out" => set_bool(&mut config.animations.fade_out, value),
-            "fade_in_begin_opacity" => {
-                value.parse().map(|v| config.animations.fade_in_begin_opacity = v).is_ok()
-            }
-            "fade_out_begin_opacity" => {
-                value.parse().map(|v| config.animations.fade_out_begin_opacity = v).is_ok()
-            }
-            "zoom_initial_ratio" => {
-                value.parse().map(|v| config.animations.zoom_initial_ratio = v).is_ok()
-            }
-            "zoom_end_ratio" => value.parse().map(|v| config.animations.zoom_end_ratio = v).is_ok(),
+            "fade_in_begin_opacity" => value
+                .parse()
+                .map(|v| config.animations.fade_in_begin_opacity = v)
+                .is_ok(),
+            "fade_out_begin_opacity" => value
+                .parse()
+                .map(|v| config.animations.fade_out_begin_opacity = v)
+                .is_ok(),
+            "zoom_initial_ratio" => value
+                .parse()
+                .map(|v| config.animations.zoom_initial_ratio = v)
+                .is_ok(),
+            "zoom_end_ratio" => value
+                .parse()
+                .map(|v| config.animations.zoom_end_ratio = v)
+                .is_ok(),
             "gaps_in" | "gap_inner" => value.parse().map(|v| config.layout.gap_inner = v).is_ok(),
             "gaps_out" | "gap_outer" => value.parse().map(|v| config.layout.gap_outer = v).is_ok(),
-            "mwfact" | "main_factor" | "master_factor" => {
-                value.parse().map(|v: f32| config.layout.main_factor = v).is_ok()
-            }
-            "nmaster" | "master_count" => {
-                value.parse().map(|v| config.layout.master_count = v).is_ok()
-            }
+            "mwfact" | "main_factor" | "master_factor" => value
+                .parse()
+                .map(|v: f32| config.layout.main_factor = v)
+                .is_ok(),
+            "nmaster" | "master_count" => value
+                .parse()
+                .map(|v| config.layout.master_count = v)
+                .is_ok(),
             "default_layout" | "layout" => {
                 if kairo_common::LayoutKind::from_name(value).is_some() {
                     config.layout.default = value.to_string();
@@ -737,17 +717,20 @@ pub mod mango {
                     false
                 }
             }
-            "borderpx" | "border_width" => {
-                value.parse().map(|v| config.appearance.border_width = v).is_ok()
-            }
-            "r_radius" | "corner_radius" => {
-                value.parse().map(|v| config.appearance.corner_radius = v).is_ok()
-            }
+            "borderpx" | "border_width" => value
+                .parse()
+                .map(|v| config.appearance.border_width = v)
+                .is_ok(),
+            "r_radius" | "corner_radius" => value
+                .parse()
+                .map(|v| config.appearance.corner_radius = v)
+                .is_ok(),
             "blur" => set_bool(&mut config.appearance.blur, value),
             "shadows" => set_bool(&mut config.appearance.shadows, value),
-            "opacity" | "opacity_active" => {
-                value.parse().map(|v: f32| config.appearance.opacity_active = v).is_ok()
-            }
+            "opacity" | "opacity_active" => value
+                .parse()
+                .map(|v: f32| config.appearance.opacity_active = v)
+                .is_ok(),
             "kb_layout" | "xkb_layout" => {
                 config.input.kb_layout = value.to_string();
                 true
@@ -770,7 +753,7 @@ pub mod mango {
         let action = map_action(action_raw)?;
         // Normalize mods to Kairo syntax: uppercase names joined by '+'.
         let mods = mods_raw
-            .split(|c| c == '+' || c == ',')
+            .split(['+', ','])
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|s| {
@@ -793,7 +776,14 @@ pub mod mango {
     /// Migrate MangoWM INI config text. Every unmappable line is reported
     /// in `unmapped` verbatim.
     pub fn migrate_ini(src: &str) -> MigrationReport {
-        let mut report = MigrationReport::default();
+        // Migrated bindings replace the defaults entirely.
+        let mut config = Config::default();
+        config.bindings.keyboard.clear();
+        config.bindings.mouse.clear();
+        let mut report = MigrationReport {
+            config,
+            unmapped: Vec::new(),
+        };
         for raw in src.lines() {
             let line = raw.trim();
             if line.is_empty()
@@ -840,11 +830,12 @@ mod tests {
     #[test]
     fn defaults_include_mango_compatible_bindings() {
         let cfg = Config::default();
-        assert!(cfg
-            .bindings
-            .keyboard
-            .iter()
-            .any(|b| b.mods == "ALT" && b.key == "Return" && b.action == "spawn"));
+        assert!(
+            cfg.bindings
+                .keyboard
+                .iter()
+                .any(|b| b.mods == "ALT" && b.key == "Return" && b.action == "spawn")
+        );
         assert_eq!(cfg.launcher.command, "rofi -show drun");
     }
 
@@ -866,7 +857,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bad.toml");
         std::fs::write(&path, "this is not toml [[[").unwrap();
-        assert!(matches!(Config::load(&path), Err(ConfigError::Parse { .. })));
+        assert!(matches!(
+            Config::load(&path),
+            Err(ConfigError::Parse { .. })
+        ));
         let _ = std::fs::remove_file(&path);
     }
 
@@ -887,15 +881,30 @@ mod tests {
     fn color_parsing() {
         assert_eq!(
             color_from_hex("#fff").unwrap(),
-            Color { r: 255, g: 255, b: 255, a: 255 }
+            Color {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 255
+            }
         );
         assert_eq!(
             color_from_hex("#e0b060").unwrap(),
-            Color { r: 224, g: 176, b: 96, a: 255 }
+            Color {
+                r: 224,
+                g: 176,
+                b: 96,
+                a: 255
+            }
         );
         assert_eq!(
             color_from_hex("0xE0B06080").unwrap(),
-            Color { r: 224, g: 176, b: 96, a: 128 }
+            Color {
+                r: 224,
+                g: 176,
+                b: 96,
+                a: 128
+            }
         );
         assert!(color_from_hex("#12345").is_err());
         assert!(color_from_hex("nope").is_err());
@@ -945,7 +954,12 @@ bind=SUPER,x,notanaction
         assert_eq!(cfg.layout.master_count, 2);
         assert_eq!(cfg.appearance.corner_radius, 6);
         assert_eq!(cfg.bindings.keyboard.len(), 5);
-        let kill = cfg.bindings.keyboard.iter().find(|b| b.action == "kill").unwrap();
+        let kill = cfg
+            .bindings
+            .keyboard
+            .iter()
+            .find(|b| b.action == "kill")
+            .unwrap();
         assert_eq!(kill.mods, "ALT");
         assert_eq!(kill.key, "q");
         let spawn = cfg
