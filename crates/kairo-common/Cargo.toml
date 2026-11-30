@@ -1,0 +1,9 @@
+[package]
+name = "kairo-common"
+description = "Shared primitives for the Kairo Wayland compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

@@ -1,0 +1,10 @@
+[package]
+name = "kairo-layout"
+description = "Layout engine for the Kairo Wayland compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+kairo-common.workspace = true
