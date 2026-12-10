@@ -26,22 +26,28 @@ event loop, damage-tracked rendering.
 
 > Current state: `src/compositor/main.zig` boots on the wlroots headless backend
 > and tiles real xdg-shell clients with keyboard and pointer input
-> (`scripts/smoke-test.sh`, 21/21). Remaining before it can host a session:
-> layer-shell (bar), DRM/KMS-tested output, damage tracking, and a session entry
-> in the installer.
+> (`scripts/smoke-test.sh`, 25/25). Remaining before it can host a session:
+> layer-shell (bar), floating/fullscreen layers, DRM/KMS-tested output, damage
+> tracking, and a session entry in the installer.
 
-- [ ] Backend selection (DRM/KMS + libinput, headless for tests)
+- [x] Backend selection (wlroots autocreate; headless for tests)
+- [x] Headless integration test (`scripts/smoke-test.sh`)
+- [x] xdg-shell toplevels
+- [x] Keyboard: xkbcommon, bindings from `src/wm/keys.zig`
+- [x] Pointer: hit testing, hover, click-to-focus
+- [x] Workspaces and layouts wired to `src/wm/` logic
+- [x] Control socket on the Wayland event loop
 - [ ] Output management, multi-monitor, hotplug
-- [ ] Scene graph: tiled layer, floating layer, seat focus
-- [ ] xdg-shell toplevels and popups, layer-shell for bar/notifications
-- [ ] Keyboard: xkbcommon, bindings from `src/wm/keys.zig`
-- [ ] Pointer: focus-follows-mouse, resize/move grabs
-- [ ] Workspaces wired to `src/wm/tags.zig`, layouts wired to `src/wm/layout.zig`
+- [ ] xdg-shell popups (menus, tooltips)
+- [ ] layer-shell for bar/notifications
+- [ ] Floating layer and fullscreen
+- [ ] Resize/move grabs with the pointer
+- [ ] Window decorations (server-side titlebars)
 - [ ] Screenshot via screencopy
 - [ ] Lock via ext-session-lock
 - [ ] Clipboard via wlr-data-control
 - [ ] Idle 0% CPU via damage tracking
-- [ ] Headless integration test in CI
+- [ ] Verified on DRM/KMS hardware (only headless has run)
 
 Explicitly out of scope until after that: animations, blur, XWayland.
 
