@@ -49,10 +49,11 @@ bash scripts/smoke-test.sh
 ```
 
 The script boots the compositor with the headless backend, connects a real
-xdg-shell client (`src/compositor/test-client.c`), and checks 21 things:
+xdg-shell client (`src/compositor/test-client.c`), and checks 25 things:
 advertised globals, the control socket, single-window tiling, two-window
 master/stack split, pointer hit testing inside and outside windows,
-click-to-focus, monocle, workspace switching, and clean shutdown.
+click-to-focus, window reordering, monocle, workspace switching, and clean
+shutdown.
 
 ### Running on real hardware
 

@@ -35,8 +35,8 @@ const Help =
     \\  theme <action>       list | apply <name> | export rofi|gtk [path]
     \\  settings             Open the graphical settings manager
     \\  launcher             Start Rofi with the current Kairo theme
-    \\  screenshot           Ask the compositor for a screenshot
-    \\  lock                 Lock the session
+    \\  screenshot           Not available yet (needs compositor screencopy)
+    \\  lock                 Not available yet (needs the compositor locker)
     \\  ctl <command> [arg]  Send a command to the running compositor
     \\  ipc-serve            Run a standalone control socket (testing)
     \\  info                 Show paths and version
@@ -74,8 +74,10 @@ fn run(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
     if (std.mem.eql(u8, cmd, "ctl")) return cmdCtl(alloc, rest);
     if (std.mem.eql(u8, cmd, "ipc-serve")) return cmdIpcServe(alloc, rest);
     if (std.mem.eql(u8, cmd, "settings")) return cmdSettings(alloc, rest);
-    if (std.mem.eql(u8, cmd, "screenshot")) return cmdCtl(alloc, &.{ "screenshot", "full" });
-    if (std.mem.eql(u8, cmd, "lock")) return cmdCtl(alloc, &.{"lock"});
+    if (std.mem.eql(u8, cmd, "screenshot")) return cmdNotAvailable("screenshot",
+        "the compositor does not implement wlr-screencopy yet");
+    if (std.mem.eql(u8, cmd, "lock")) return cmdNotAvailable("lock",
+        "the compositor does not implement the session-lock protocol yet");
 
     std.io.getStdErr().writer().print("kairo: unknown command '{s}'\n\n{s}\n", .{ cmd, Help }) catch {};
     return 2;
@@ -434,8 +436,11 @@ fn cmdSession(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
         defer alloc.free(socket_path);
         try out().print("data dir: {s}\n", .{data});
         try out().print("socket:   {s}\n", .{socket_path});
-        try out().print("components: kairo-compositor, kairo-notify, kairo-bar, kairo-settings\n", .{});
-        try out().print("next: kairo-compositor\n", .{});
+        try out().print("available: kairo-settings (bar, notifications, locker: not built yet)\n", .{});
+        const compositor = findInPath(alloc, std.posix.getenv("PATH") orelse "", "kairo-compositor");
+        defer if (compositor) |path| alloc.free(path);
+        try out().print("compositor on PATH: {s}\n", .{if (compositor != null) "yes" else "no"});
+        try out().print("next: {s}\n", .{if (compositor != null) "kairo-compositor" else "build kairo-compositor (zig build -Dcompositor-bin)"});
         return 0;
     }
     var arena = std.heap.ArenaAllocator.init(alloc);
@@ -443,9 +448,11 @@ fn cmdSession(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
     const a = arena.allocator();
     const compositor = findInPath(a, std.posix.getenv("PATH") orelse "", "kairo-compositor") orelse {
         try out().writeAll(
-            "kairo: the compositor is not installed.\n\n" ++
-                "This release ships the CLI and settings service; the compositor\n" ++
-                "is the next milestone (see ROADMAP.md).\n\n" ++
+            "kairo: kairo-compositor is not on PATH.\n\n" ++
+                "The compositor is an opt-in build and is not a complete session yet\n" ++
+                "(see ROADMAP.md). Build it with:\n\n" ++
+                "  bash scripts/gen-protocols.sh /tmp/kairo-protocols\n" ++
+                "  zig build -Dcompositor-bin\n\n" ++
                 "  kairo settings --open   open the settings app\n" ++
                 "  kairo doctor            check the installation\n",
         );
@@ -459,8 +466,8 @@ fn cmdSession(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
     child.spawn() catch |err| {
         try out().print(
             "kairo: cannot start {s} ({s})\n\n" ++
-                "The compositor is not installed or was not built.\n" ++
-                "  Build it:   zig build -Dcompositor\n" ++
+                "The compositor could not be started.\n" ++
+                "  Build it:   zig build -Dcompositor-bin\n" ++
                 "  Or check:   kairo doctor\n",
             .{ compositor, @errorName(err) },
         );
@@ -507,6 +514,18 @@ fn cmdCtl(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
     defer alloc.free(res.message);
     if (res.message.len > 0) try out().print("{s}\n", .{res.message});
     return if (res.ok) 0 else 1;
+}
+
+/// Commands that are advertised in the roadmap but cannot work against the
+/// current compositor. Better to say so than to send a request it will reject.
+fn cmdNotAvailable(name: []const u8, reason: []const u8) !u8 {
+    try out().print(
+        "kairo: {s} is not available yet: {s}.\n\n" ++
+            "The settings app, theming, layouts and the compositor's tiling and\n" ++
+            "input already work; this feature is still on the roadmap (ROADMAP.md).\n",
+        .{ name, reason },
+    );
+    return 1;
 }
 
 fn cmdIpcServe(alloc: std.mem.Allocator, args: []const []const u8) !u8 {

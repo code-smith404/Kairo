@@ -22,8 +22,8 @@ JavaScript served from localhost — no Electron, no bundled browser.
 | CLI: `doctor`, `config`, `theme`, `ctl`, `ipc-serve`, `session --dry-run` | Working | CLI smoke runs |
 | IPC control socket (line-delimited JSON) | Working | live request/response run |
 | Installer / uninstaller for Arch | Written | shell syntax check only |
-| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, control socket | Working headless | `scripts/smoke-test.sh` (21/21) |
-| Bar, notification daemon, locker, screenshot tool, layer-shell, XWayland | **Not implemented** | — |
+| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, window reordering, control socket | Working headless | `scripts/smoke-test.sh` (25/25) |
+| Bar, notification daemon, locker, screenshot tool, layer-shell, XWayland | **Not implemented** — `kairo screenshot` and `kairo lock` exit with an explanation | — |
 
 Nothing above claims more than it has been run through. The compositor boots and
 tiles real clients on the wlroots headless backend with working keyboard and
@@ -101,6 +101,7 @@ kairo ctl layout monocle
 kairo ctl pointer 640,360        # move the cursor (hover/focus follows)
 kairo ctl pointer-state          # which window is under the cursor
 kairo ctl click                  # left click at the cursor
+kairo ctl move next              # reorder the focused window in the tiling
 kairo ctl quit
 ```
 

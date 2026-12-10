@@ -218,6 +218,23 @@ const Server = struct {
         c.wlr_seat_pointer_notify_frame(self.seat);
     }
 
+    /// Moves the focused window one position up or down in tiling order.
+    fn moveFocused(self: *Server, forward: bool) void {
+        const view = self.focused orelse return;
+        for (self.views.items, 0..) |candidate, i| {
+            if (candidate != view) continue;
+            if (forward) {
+                if (i + 1 >= self.views.items.len) return;
+                std.mem.swap(*View, &self.views.items[i], &self.views.items[i + 1]);
+            } else {
+                if (i == 0) return;
+                std.mem.swap(*View, &self.views.items[i], &self.views.items[i - 1]);
+            }
+            self.arrange();
+            return;
+        }
+    }
+
     fn appId(self: *Server, view: ?*View) []const u8 {
         _ = self;
         return appIdOf(view);
@@ -660,7 +677,13 @@ fn dispatch(server: *Server, action: kairo.keys.Action, arg: ?[]const u8) void {
             // Reloading is handled by the settings service writing the file.
             std.log.info("reload requested", .{});
         },
-        .fullscreen, .toggle_float, .toggle_bar, .screenshot, .lock, .move_next, .move_prev, .volume_up, .volume_down, .mute, .brightness_up, .brightness_down => {},
+        .move_next => server.moveFocused(true),
+        .move_prev => server.moveFocused(false),
+        // Recognised bindings whose feature is not built yet: say so once
+        // instead of appearing to do nothing.
+        .fullscreen, .toggle_float, .toggle_bar, .screenshot, .lock, .volume_up, .volume_down, .mute, .brightness_up, .brightness_down => {
+            std.log.warn("binding action '{s}' is not implemented yet", .{@tagName(action)});
+        },
     }
 }
 
@@ -733,6 +756,18 @@ fn onIpcReadable(fd: c_int, mask: u32, data: ?*anyopaque) callconv(.c) i32 {
         message = "pointer moved";
     } else if (std.mem.eql(u8, req.cmd, "pointer-state")) {
         message = std.fmt.allocPrint(a, "hovered {s}", .{ipc_ctx.server.appId(ipc_ctx.server.pointer_view)}) catch "hovered ?";
+    } else if (std.mem.eql(u8, req.cmd, "move")) {
+        const direction = req.arg orelse "next";
+        if (std.mem.eql(u8, direction, "next")) {
+            ipc_ctx.server.moveFocused(true);
+            message = "moved next";
+        } else if (std.mem.eql(u8, direction, "prev")) {
+            ipc_ctx.server.moveFocused(false);
+            message = "moved prev";
+        } else {
+            ok = false;
+            message = "expected next or prev";
+        }
     } else if (std.mem.eql(u8, req.cmd, "click")) {
         ipc_ctx.server.clickPointer();
         message = "clicked";

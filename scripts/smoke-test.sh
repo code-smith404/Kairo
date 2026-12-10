@@ -105,6 +105,18 @@ step "Click to focus"
 "$BUILD/bin/kairo" ctl click --socket "$SOCK" >/dev/null
 check "click focuses window" "focused one" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | sed 's/.*focused \([^,]*\).*/focused \1/')"
 
+step "Reordering the focused window"
+"$BUILD/bin/kairo" ctl pointer 380,360 --socket "$SOCK" >/dev/null
+"$BUILD/bin/kairo" ctl click --socket "$SOCK" >/dev/null
+check "focus before reorder" "focused one" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | sed 's/.*focused \([^,]*\).*/focused \1/')"
+"$BUILD/bin/kairo" ctl move next --socket "$SOCK" >/dev/null
+sleep 0.5
+check "moved window becomes stack" "498x704" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')"
+check "other window becomes master" "758x704" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c2.log" | tail -1 | sed 's/.* //')"
+"$BUILD/bin/kairo" ctl move prev --socket "$SOCK" >/dev/null
+sleep 0.5
+check "move prev restores master" "758x704" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')"
+
 step "Layout switching"
 "$BUILD/bin/kairo" ctl layout monocle --socket "$SOCK" >/dev/null
 sleep 0.6

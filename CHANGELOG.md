@@ -57,8 +57,16 @@ compositor.
 - Pointer input: wlr_cursor with an xcursor theme, per-output cursor scaling,
   surface hit testing, hover enter/motion/axis/frame dispatch, and
   click-to-focus.
-- Control socket additions: `pointer x,y`, `pointer-state`, `click`, and a
-  `state` reply that now reports the focused and hovered window.
+- Control socket additions: `pointer x,y`, `pointer-state`, `click`, `move
+  next|prev`, and a `state` reply that now reports the focused and hovered
+  window.
+- Window reordering (`move_next` / `move_prev`) now works instead of being
+  ignored; unimplemented binding actions log a warning rather than failing
+  silently.
+- `kairo screenshot` and `kairo lock` now say plainly that the feature is not
+  available yet and exit non-zero, instead of sending a request the compositor
+  rejects. `kairo session --dry-run` no longer lists components that do not
+  exist.
 - Fixed headless startup when `wlr_backend_autocreate` wraps the headless
   backend in a multi backend, which had silently skipped device creation.
 - Not implemented: bar, notification daemon, layer-shell, XWayland, and a
