@@ -1,0 +1,16 @@
+{
+  "name": "kairo-ember",
+  "label": "Kairo Ember",
+  "dark": true,
+  "background": "#141110",
+  "surface": "#1b1715",
+  "surface_alt": "#26201c",
+  "foreground": "#f2e9e1",
+  "muted": "#b3a396",
+  "accent": "#e8833a",
+  "accent_alt": "#d9a441",
+  "success": "#a3b86c",
+  "warning": "#e0af68",
+  "danger": "#e05c5c",
+  "border": "#362c26"
+}

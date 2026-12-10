@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Kairo
+Comment=Lightweight Zig Wayland desktop
+Exec=kairo session
+Type=Application
+DesktopNames=Kairo

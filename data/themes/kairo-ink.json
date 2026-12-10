@@ -1,0 +1,16 @@
+{
+  "name": "kairo-ink",
+  "label": "Kairo Ink",
+  "dark": true,
+  "background": "#0e1116",
+  "surface": "#12151c",
+  "surface_alt": "#1a2030",
+  "foreground": "#e6e8ef",
+  "muted": "#9aa3b2",
+  "accent": "#7aa2f7",
+  "accent_alt": "#bb9af7",
+  "success": "#9ece6a",
+  "warning": "#e0af68",
+  "danger": "#f7768e",
+  "border": "#26303f"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "kairo-paper",
+  "label": "Kairo Paper",
+  "dark": false,
+  "background": "#f6f2ea",
+  "surface": "#efe8dc",
+  "surface_alt": "#e4dccd",
+  "foreground": "#1f2328",
+  "muted": "#5d6672",
+  "accent": "#2f6fd0",
+  "accent_alt": "#7a4fd0",
+  "success": "#2f7d4f",
+  "warning": "#9a6400",
+  "danger": "#b3261e",
+  "border": "#cfc5b4"
+}

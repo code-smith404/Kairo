@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en" data-dark="true">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kairo Settings</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to settings</a>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M7 5h4v9l8-9h5l-9 10 9.5 12h-5.3L12 16.4V27H7z" fill="currentColor"/>
+        <circle cx="25.5" cy="6.5" r="2.5" fill="var(--accent)"/>
+      </svg>
+      <span class="brand-text"><strong>Kairo</strong><small>settings</small></span>
+    </div>
+
+    <nav class="nav" aria-label="Settings sections">
+      <button type="button" data-section="appearance" aria-current="page">Appearance</button>
+      <button type="button" data-section="bar">Bar</button>
+      <button type="button" data-section="layout">Layout</button>
+      <button type="button" data-section="shortcuts">Shortcuts</button>
+      <button type="button" data-section="notifications">Notifications</button>
+      <button type="button" data-section="advanced">Advanced</button>
+      <button type="button" data-section="about">About</button>
+    </nav>
+
+    <div class="rail-foot">
+      <p class="eyebrow">Config</p>
+      <p class="mono path" id="config-path">~/.config/kairo/config.json</p>
+      <p class="mono dim" id="version">kairo</p>
+    </div>
+  </aside>
+
+  <main id="main" tabindex="-1">
+    <header class="top">
+      <div class="heading">
+        <h1 id="page-title">Appearance</h1>
+        <p class="lede" id="page-lede">Palette, spacing and motion. Every change is previewed before it is saved.</p>
+      </div>
+      <div class="top-actions">
+        <span id="dirty" class="dirty" hidden>Unsaved changes</span>
+        <button type="button" id="discard" class="btn ghost" disabled>Discard</button>
+        <button type="button" id="save" class="btn primary" disabled>Save changes</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner" role="alert" hidden></div>
+
+    <!-- APPEARANCE -->
+    <section class="panel" id="s-appearance" aria-labelledby="h-appearance">
+      <h2 class="sr-only" id="h-appearance">Appearance</h2>
+
+      <div class="row">
+        <div class="label">
+          <h3>Theme</h3>
+          <p>A palette for the bar, borders, Rofi and GTK applications. Choosing one saves immediately.</p>
+        </div>
+        <div class="control">
+          <div id="themes" class="themes" role="radiogroup" aria-label="Theme"></div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label">
+          <h3>Accent</h3>
+          <p>Used for the focused border, selected workspace and launcher highlight.</p>
+        </div>
+        <div class="control inline">
+          <input type="color" id="accent-picker" aria-label="Accent colour picker">
+          <input type="text" id="accent" class="mono field short" data-bind="appearance.accent" spellcheck="false" aria-label="Accent hex value">
+        </div>
+      </div>
+
+      <figure class="preview">
+        <div class="screen" id="preview">
+          <div class="p-bar" id="p-bar">
+            <div class="p-ws" id="p-ws"></div>
+            <div class="p-title mono">kairo</div>
+            <div class="p-clock mono" id="p-clock">09:41</div>
+          </div>
+          <div class="p-desktop" id="p-desktop">
+            <div class="p-win">
+              <div class="p-winbar"><span>terminal</span><span class="p-dots" aria-hidden="true">· · ·</span></div>
+              <pre class="mono">$ kairo doctor
+[ok]  config      valid
+[ok]  compositor  running
+[ok]  rofi        /usr/bin/rofi
+
+3 checks passed</pre>
+            </div>
+            <div class="p-win">
+              <div class="p-winbar"><span>files</span><span class="p-dots" aria-hidden="true">· · ·</span></div>
+              <div class="p-files mono">
+                <p>notes/</p>
+                <p>screens/</p>
+                <p class="sel">config.json</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption class="mono">Live preview — bar, gaps, borders, corners and accent</figcaption>
+      </figure>
+
+      <div class="row">
+        <div class="label">
+          <h3>Interface font</h3>
+          <p>Applied to the bar and Rofi. Use a family and size, for example <span class="mono">Inter 10</span>.</p>
+        </div>
+        <div class="control">
+          <input type="text" class="field" data-bind="appearance.font" id="font" spellcheck="false">
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Outer gaps</h3><p>Space between windows and the screen edge.</p></div>
+        <div class="control inline">
+          <input type="range" min="0" max="32" step="1" data-bind="appearance.gaps" data-preview aria-label="Outer gaps">
+          <output class="mono value" data-for="appearance.gaps">8</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Border width</h3><p>Thickness of the active window outline.</p></div>
+        <div class="control inline">
+          <input type="range" min="0" max="8" step="1" data-bind="appearance.border_width" data-preview aria-label="Border width">
+          <output class="mono value" data-for="appearance.border_width">2</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Corner radius</h3><p>Rounded corners for windows, the bar and menus.</p></div>
+        <div class="control inline">
+          <input type="range" min="0" max="24" step="1" data-bind="appearance.corner_radius" data-preview aria-label="Corner radius">
+          <output class="mono value" data-for="appearance.corner_radius">8</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label">
+          <h3>Animations</h3>
+          <p>Short map and workspace transitions. Off by default for older machines.</p>
+        </div>
+        <div class="control inline">
+          <label class="switch">
+            <input type="checkbox" data-bind="appearance.animations" role="switch">
+            <span class="track" aria-hidden="true"></span>
+            <span class="switch-text">Enable animations</span>
+          </label>
+          <input type="range" min="60" max="400" step="20" data-bind="appearance.animation_ms" aria-label="Animation duration" class="narrow">
+          <output class="mono value" data-for="appearance.animation_ms">140</output>
+        </div>
+      </div>
+    </section>
+
+    <!-- BAR -->
+    <section class="panel" id="s-bar" aria-labelledby="h-bar" hidden>
+      <h2 class="sr-only" id="h-bar">Bar</h2>
+
+      <div class="row">
+        <div class="label"><h3>Show the bar</h3><p>One bar per monitor, drawn by the compositor.</p></div>
+        <div class="control">
+          <label class="switch">
+            <input type="checkbox" data-bind="bar.enabled" role="switch">
+            <span class="track" aria-hidden="true"></span>
+            <span class="switch-text">Bar visible</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Position</h3><p>Top or bottom edge of every output.</p></div>
+        <div class="control">
+          <div class="segmented" role="radiogroup" aria-label="Bar position">
+            <button type="button" data-set="bar.position" data-value="top" role="radio">Top</button>
+            <button type="button" data-set="bar.position" data-value="bottom" role="radio">Bottom</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Height</h3><p>Logical pixels. 28–34 works well on 1080p.</p></div>
+        <div class="control inline">
+          <input type="range" min="20" max="56" step="1" data-bind="bar.height" data-preview aria-label="Bar height">
+          <output class="mono value" data-for="bar.height">30</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Clock</h3><p>strftime format. The preview follows this pattern.</p></div>
+        <div class="control">
+          <input type="text" class="field short mono" data-bind="bar.clock_format" spellcheck="false" aria-label="Clock format">
+        </div>
+      </div>
+
+      <div class="row tall">
+        <div class="label"><h3>Left modules</h3><p>Workspaces and the focused window title.</p></div>
+        <div class="control"><div class="chips" data-modules="bar.modules_left" id="mods-left"></div></div>
+      </div>
+      <div class="row tall">
+        <div class="label"><h3>Centre modules</h3><p>Usually just the clock.</p></div>
+        <div class="control"><div class="chips" data-modules="bar.modules_center" id="mods-center"></div></div>
+      </div>
+      <div class="row tall">
+        <div class="label"><h3>Right modules</h3><p>Status readouts and the tray.</p></div>
+        <div class="control"><div class="chips" data-modules="bar.modules_right" id="mods-right"></div></div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Battery warning</h3><p>Bar icon changes colour at this percentage.</p></div>
+        <div class="control inline">
+          <input type="range" min="5" max="40" step="1" data-bind="bar.battery_warn" aria-label="Battery warning threshold">
+          <output class="mono value" data-for="bar.battery_warn">15</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Percentage next to icons</h3><p>Show numbers for audio and battery instead of icons alone.</p></div>
+        <div class="control">
+          <label class="switch">
+            <input type="checkbox" data-bind="bar.show_percentage" role="switch">
+            <span class="track" aria-hidden="true"></span>
+            <span class="switch-text">Show percentages</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- LAYOUT -->
+    <section class="panel" id="s-layout" aria-labelledby="h-layout" hidden>
+      <h2 class="sr-only" id="h-layout">Layout</h2>
+
+      <div class="row">
+        <div class="label"><h3>Default layout</h3><p>Applied to new workspaces. Switch at any time with the layout shortcut.</p></div>
+        <div class="control">
+          <select class="field" data-bind="layout.default" aria-label="Default layout">
+            <option value="tile">Tile — master and stack</option>
+            <option value="monocle">Monocle — one window</option>
+            <option value="dwindle">Dwindle — recursive split</option>
+            <option value="grid">Grid — equal cells</option>
+            <option value="deck">Deck — master with stacked cards</option>
+            <option value="fair">Fair — balanced columns</option>
+            <option value="scroller">Scroller — horizontal strip</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Master area</h3><p>Fraction of the screen given to the master column.</p></div>
+        <div class="control inline">
+          <input type="range" min="0.15" max="0.85" step="0.05" data-bind="layout.main_factor" aria-label="Master factor">
+          <output class="mono value" data-for="layout.main_factor">60%</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Windows in master</h3><p>Zero puts every window in the stack.</p></div>
+        <div class="control inline">
+          <input type="range" min="0" max="6" step="1" data-bind="layout.master_count" aria-label="Master window count">
+          <output class="mono value" data-for="layout.master_count">1</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Master position</h3><p>Where the master column sits.</p></div>
+        <div class="control">
+          <div class="segmented" role="radiogroup" aria-label="Master position">
+            <button type="button" data-set="layout.main_position" data-value="left" role="radio">Left</button>
+            <button type="button" data-set="layout.main_position" data-value="right" role="radio">Right</button>
+            <button type="button" data-set="layout.main_position" data-value="top" role="radio">Top</button>
+            <button type="button" data-set="layout.main_position" data-value="bottom" role="radio">Bottom</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Inner gaps</h3><p>Space between tiled windows.</p></div>
+        <div class="control inline">
+          <input type="range" min="0" max="32" step="1" data-bind="layout.gaps_inner" data-preview aria-label="Inner gaps">
+          <output class="mono value" data-for="layout.gaps_inner">8</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Outer gaps</h3><p>Space around the tiled area.</p></div>
+        <div class="control inline">
+          <input type="range" min="0" max="32" step="1" data-bind="layout.gaps_outer" data-preview aria-label="Layout outer gaps">
+          <output class="mono value" data-for="layout.gaps_outer">8</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Smart gaps</h3><p>Remove gaps when a workspace has a single window.</p></div>
+        <div class="control">
+          <label class="switch">
+            <input type="checkbox" data-bind="layout.smart_gaps" role="switch">
+            <span class="track" aria-hidden="true"></span>
+            <span class="switch-text">Smart gaps</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Workspaces</h3><p>Tags per monitor. Names appear in the bar.</p></div>
+        <div class="control inline">
+          <input type="range" min="1" max="12" step="1" data-bind="workspaces.count" aria-label="Workspace count">
+          <output class="mono value" data-for="workspaces.count">9</output>
+        </div>
+      </div>
+    </section>
+
+    <!-- SHORTCUTS -->
+    <section class="panel" id="s-shortcuts" aria-labelledby="h-shortcuts" hidden>
+      <h2 class="sr-only" id="h-shortcuts">Shortcuts</h2>
+      <p class="panel-note">Click a key combination and press the new one. Changes take effect after saving and reloading the session.</p>
+      <div class="keytable" id="keytable"></div>
+      <div class="key-actions">
+        <button type="button" class="btn ghost" id="add-binding">Add shortcut</button>
+        <span class="mono dim" id="key-count"></span>
+      </div>
+    </section>
+
+    <!-- NOTIFICATIONS -->
+    <section class="panel" id="s-notifications" aria-labelledby="h-notifications" hidden>
+      <h2 class="sr-only" id="h-notifications">Notifications</h2>
+
+      <div class="row">
+        <div class="label"><h3>Notification daemon</h3><p>Kairo listens on the desktop notification bus.</p></div>
+        <div class="control">
+          <label class="switch">
+            <input type="checkbox" data-bind="notifications.enabled" role="switch">
+            <span class="track" aria-hidden="true"></span>
+            <span class="switch-text">Enabled</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Timeout</h3><p>How long a normal notification stays on screen.</p></div>
+        <div class="control inline">
+          <input type="range" min="1000" max="15000" step="500" data-bind="notifications.timeout_ms" aria-label="Notification timeout">
+          <output class="mono value" data-for="notifications.timeout_ms">6s</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Stack limit</h3><p>Older notifications collapse beyond this count.</p></div>
+        <div class="control inline">
+          <input type="range" min="1" max="8" step="1" data-bind="notifications.max_visible" aria-label="Maximum visible notifications">
+          <output class="mono value" data-for="notifications.max_visible">3</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Position</h3><p>Anchor on each monitor.</p></div>
+        <div class="control">
+          <select class="field" data-bind="notifications.position" aria-label="Notification position">
+            <option value="top-right">Top right</option>
+            <option value="top-left">Top left</option>
+            <option value="top-center">Top centre</option>
+            <option value="bottom-right">Bottom right</option>
+            <option value="bottom-left">Bottom left</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Do not disturb</h3><p>Keep collecting notifications without showing them.</p></div>
+        <div class="control">
+          <label class="switch">
+            <input type="checkbox" data-bind="notifications.do_not_disturb" role="switch">
+            <span class="track" aria-hidden="true"></span>
+            <span class="switch-text">Silence pop-ups</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ADVANCED -->
+    <section class="panel" id="s-advanced" aria-labelledby="h-advanced" hidden>
+      <h2 class="sr-only" id="h-advanced">Advanced</h2>
+      <p class="panel-note">The config is plain JSON. Edit it directly if you need a setting the interface does not expose; Kairo validates before writing and keeps a timestamped backup of the previous file.</p>
+      <div class="editor">
+        <div class="editor-bar">
+          <span class="mono dim">config.json</span>
+          <div class="inline">
+            <button type="button" class="btn ghost small" id="format-json">Format</button>
+            <button type="button" class="btn ghost small" id="apply-json">Apply JSON</button>
+          </div>
+        </div>
+        <textarea id="raw-json" spellcheck="false" aria-label="Raw configuration JSON"></textarea>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Reload the session</h3><p>Ask the running compositor to reload keybindings, bar and theme.</p></div>
+        <div class="control inline">
+          <button type="button" class="btn ghost" id="reload-session">Reload session</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label"><h3>Export</h3><p>Download a copy of the current on-disk configuration.</p></div>
+        <div class="control inline">
+          <a class="btn ghost" href="/api/export" download="kairo-config.json">Download config</a>
+        </div>
+      </div>
+
+      <div class="row danger">
+        <div class="label"><h3>Reset to defaults</h3><p>This writes a fresh configuration. The current file is backed up first.</p></div>
+        <div class="control inline">
+          <button type="button" class="btn danger" id="reset-config">Reset settings</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABOUT -->
+    <section class="panel" id="s-about" aria-labelledby="h-about" hidden>
+      <h2 class="sr-only" id="h-about">About</h2>
+      <div class="about">
+        <p class="about-lede">Kairo is a lightweight Wayland desktop for Arch Linux: a Zig compositor, a compositor-drawn bar, a notification daemon and a settings service, with no Electron and no client-side toolkit in the shell.</p>
+        <dl class="spec mono">
+          <div><dt>Version</dt><dd id="about-version">—</dd></div>
+          <div><dt>Compositor</dt><dd>wlroots 0.19</dd></div>
+          <div><dt>Language</dt><dd>Zig 0.14</dd></div>
+          <div><dt>Launcher</dt><dd>Rofi</dd></div>
+          <div><dt>Licence</dt><dd>MIT</dd></div>
+          <div><dt>Config</dt><dd id="about-config">—</dd></div>
+        </dl>
+        <div class="about-note">
+          <h3>What saves where</h3>
+          <p>The settings service writes only under your config directory: <span class="mono">config.json</span>, <span class="mono">backups/</span> and <span class="mono">theme/</span> (Rofi and GTK palettes). It never edits files owned by other applications.</p>
+          <h3>Keyboard</h3>
+          <p><span class="mono">Super+Return</span> terminal, <span class="mono">Super+D</span> launcher, <span class="mono">Super+Q</span> close, <span class="mono">Super+1…9</span> workspaces, <span class="mono">Super+Shift+E</span> exit.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span class="mono">Kairo settings service</span>
+      <span class="mono" id="foot-version">—</span>
+    </footer>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>
