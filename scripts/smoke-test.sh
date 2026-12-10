@@ -40,7 +40,7 @@ step() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 step "Preparing"
 bash scripts/gen-protocols.sh "$PROTO" >/dev/null 2>&1 || true
 mkdir -p "$RUNTIME" && chmod 700 "$RUNTIME"
-zig build -Dcompositor-bin -Dbar-bin --prefix "$BUILD" || { echo "build failed"; exit 1; }
+zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin --prefix "$BUILD" || { echo "build failed"; exit 1; }
 wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-client-protocol.h"
 wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-protocol.c"
 zig cc -o "$WORK/client" src/compositor/test-client.c "$PROTO/xdg-shell-protocol.c" \
@@ -75,7 +75,7 @@ check "wayland display created" "yes" "$([ -n "$DISPLAY_NAME" ] && echo yes || e
 
 step "Protocol advertisement"
 GLOBALS=$(wayland-info 2>/dev/null)
-for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output zwlr_layer_shell_v1; do
+for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output zwlr_layer_shell_v1 zwlr_screencopy_manager_v1; do
   check "advertises $iface" "yes" "$(echo "$GLOBALS" | grep -q "'$iface'" && echo yes || echo no)"
 done
 
@@ -196,6 +196,40 @@ check "window shrinks for the real bar" "1264x634" "$THREE"
 kill -9 "$BAR_PID" 2>/dev/null
 sleep 0.5
 check "compositor survives bar crash" "pong" "$("$BUILD/bin/kairo" ctl ping --socket "$SOCK")"
+
+step "Screenshot (wlr-screencopy)"
+check "screenshot exits cleanly" "saved" "$("$BUILD/bin/kairo" screenshot "$WORK/shot.png" >/dev/null 2>&1 && echo saved || echo failed)"
+check "screenshot file exists" "yes" "$([ -s "$WORK/shot.png" ] && echo yes || echo no)"
+SHOT_INFO=$(python3 - "$WORK/shot.png" <<'EOF' 2>/dev/null || echo unreadable
+import struct, sys, zlib, collections
+data = open(sys.argv[1], "rb").read()
+assert data[:8] == b"\x89PNG\r\n\x1a\n", "bad signature"
+off, idat = 8, b""
+while off < len(data):
+    (length,), kind = struct.unpack(">I", data[off:off+4]), data[off+4:off+8]
+    body = data[off+8:off+8+length]
+    if kind == b"IHDR":
+        w, h = struct.unpack(">II", body[:8])
+    elif kind == b"IDAT":
+        idat += body
+    off += 12 + length
+raw = zlib.decompress(idat)
+stride = w * 3
+assert len(raw) == h * (1 + stride), "unexpected raw size"
+colors = collections.Counter()
+for y in range(h):
+    row = raw[y*(1+stride)+1:(y+1)*(1+stride)]
+    for x in range(0, stride, 3):
+        colors[row[x:x+3]] += 1
+top = colors.most_common(1)[0][0].hex()
+print(f"{w}x{h} bg={top}")
+EOF
+)
+check "PNG dimensions" "1280x720" "$(echo "$SHOT_INFO" | grep -o '^[0-9x]*')"
+check "captures compositor background" "bg=0e1116" "$(echo "$SHOT_INFO" | grep -o 'bg=[0-9a-f]*')"
+# Known limit (ROADMAP.md): the headless renderer composites only the
+# background, not yet client surface textures, so window pixels are not
+# asserted here.
 
 step "Shutdown"
 "$BUILD/bin/kairo" ctl quit --socket "$SOCK" >/dev/null 2>&1

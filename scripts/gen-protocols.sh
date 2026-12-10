@@ -43,4 +43,6 @@ gen "$WP/stable/viewporter/viewporter.xml" viewporter-protocol.h
 gen "$WLRP/unstable/wlr-layer-shell-unstable-v1.xml" wlr-layer-shell-unstable-v1-protocol.h
 gen_client "$WP/stable/xdg-shell/xdg-shell.xml" xdg-shell
 gen_client "$WLRP/unstable/wlr-layer-shell-unstable-v1.xml" wlr-layer-shell-unstable-v1
+gen_client "$WLRP/unstable/wlr-screencopy-unstable-v1.xml" wlr-screencopy-unstable-v1
+gen_client "$WP/staging/ext-session-lock/ext-session-lock-v1.xml" ext-session-lock-v1
 echo "headers in $OUT"

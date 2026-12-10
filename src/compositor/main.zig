@@ -21,6 +21,7 @@ const c = @cImport({
     @cInclude("wlr/types/wlr_output_layout.h");
     @cInclude("wlr/types/wlr_xdg_shell.h");
     @cInclude("wlr/types/wlr_layer_shell_v1.h");
+    @cInclude("wlr/types/wlr_screencopy_v1.h");
     @cInclude("wlr/types/wlr_seat.h");
     @cInclude("wlr/types/wlr_keyboard.h");
     @cInclude("wlr/types/wlr_input_device.h");
@@ -1324,6 +1325,11 @@ pub fn main() !void {
     server.output_layout = c.wlr_output_layout_create();
     server.xdg_shell = c.wlr_xdg_shell_create(server.display);
     server.layer_shell = c.wlr_layer_shell_v1_create(server.display) orelse return error.LayerShellFailed;
+    // Screencopy needs no compositor-side state; wlroots renders into the
+    // requesting client's buffer.
+    if (c.wlr_screencopy_manager_v1_create(server.display) == null) {
+        std.log.warn("screencopy global unavailable", .{});
+    }
     server.seat = c.wlr_seat_create(server.display, "seat0");
 
     server.cursor = c.wlr_cursor_create() orelse return error.CursorFailed;

@@ -35,7 +35,7 @@ const Help =
     \\  theme <action>       list | apply <name> | sync | export rofi|gtk [path]
     \\  settings             Open the graphical settings manager
     \\  launcher             Start Rofi with the current Kairo theme
-    \\  screenshot           Not available yet (needs compositor screencopy)
+    \\  screenshot [file]    Capture the current output as a PNG
     \\  lock                 Not available yet (needs the compositor locker)
     \\  ctl <command> [arg]  Send a command to the running compositor
     \\  ipc-serve            Run a standalone control socket (testing)
@@ -74,7 +74,12 @@ fn run(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
     if (std.mem.eql(u8, cmd, "ctl")) return cmdCtl(alloc, rest);
     if (std.mem.eql(u8, cmd, "ipc-serve")) return cmdIpcServe(alloc, rest);
     if (std.mem.eql(u8, cmd, "settings")) return cmdSettings(alloc, rest);
-    if (std.mem.eql(u8, cmd, "screenshot")) return cmdNotAvailable("screenshot", "the compositor does not implement wlr-screencopy yet");
+    if (std.mem.eql(u8, cmd, "screenshot")) {
+        if (!@import("build_options").screenshot) {
+            return cmdNotAvailable("screenshot", "this kairo build has no screenshot support (rebuild with -Dscreenshot-bin)");
+        }
+        return cmdScreenshot(alloc, rest);
+    }
     if (std.mem.eql(u8, cmd, "lock")) return cmdNotAvailable("lock", "the compositor does not implement the session-lock protocol yet");
 
     std.io.getStdErr().writer().print("kairo: unknown command '{s}'\n\n{s}\n", .{ cmd, Help }) catch {};
@@ -525,6 +530,17 @@ fn cmdCtl(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
 
 /// Commands that are advertised in the roadmap but cannot work against the
 /// current compositor. Better to say so than to send a request it will reject.
+fn cmdScreenshot(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
+    const path = if (args.len > 0) args[0] else blk: {
+        const stamp = std.time.milliTimestamp();
+        break :blk try std.fmt.allocPrint(alloc, "kairo-shot-{d}.png", .{stamp});
+    };
+    const screenshot = @import("screenshot.zig");
+    try screenshot.capture(alloc, path);
+    try out().print("saved {s}\n", .{path});
+    return 0;
+}
+
 fn cmdNotAvailable(name: []const u8, reason: []const u8) !u8 {
     try out().print(
         "kairo: {s} is not available yet: {s}.\n\n" ++

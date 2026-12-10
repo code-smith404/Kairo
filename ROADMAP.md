@@ -47,7 +47,10 @@ event loop, damage-tracked rendering.
 - [x] Resize/move grabs with the pointer (floating views; real modifier+button
       path implemented, headless checks drive it via the control socket)
 - [ ] Window decorations (server-side titlebars)
-- [ ] Screenshot via screencopy
+- [x] Screenshot via screencopy (`kairo screenshot` writes a real PNG of the
+      output; headless-tested. Known limit: the renderer composites only the
+      background, not yet client surface textures, so captured windows show
+      as background until texture compositing lands)
 - [ ] Lock via ext-session-lock
 - [ ] Clipboard via wlr-data-control
 - [ ] Idle 0% CPU via damage tracking

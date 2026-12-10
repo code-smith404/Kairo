@@ -29,6 +29,28 @@ pub fn build(b: *std.Build) void {
     const compositor_step = b.step("compositor", "Build kairo-compositor (wlroots)");
     const build_compositor = b.option(bool, "compositor-bin", "Include kairo-compositor in the default build") orelse false;
     const protocols = b.option([]const u8, "protocol-headers", "Directory with generated Wayland protocol headers") orelse "/tmp/kairo-protocols";
+
+    // `kairo screenshot` is a Wayland client (wlr-screencopy); like the bar it
+    // is opt-in so the default build keeps its no-system-dependency guarantee.
+    // The CLI learns whether it is built through generated build options.
+    const build_screenshot = b.option(bool, "screenshot-bin", "Include kairo screenshot in the CLI") orelse false;
+    const screenshot_step = b.step("screenshot", "Build the CLI with kairo screenshot");
+    {
+        const options = b.addOptions();
+        options.addOption(bool, "screenshot", build_screenshot);
+        exe.root_module.addOptions("build_options", options);
+        if (build_screenshot) {
+            exe.root_module.linkSystemLibrary("wayland-client", .{});
+            exe.linkLibC();
+            exe.root_module.addSystemIncludePath(.{ .cwd_relative = protocols });
+            exe.addCSourceFiles(.{
+                .root = .{ .cwd_relative = protocols },
+                .files = &.{"wlr-screencopy-unstable-v1-protocol.c"},
+                .flags = &.{"-std=c11"},
+            });
+            screenshot_step.dependOn(&exe.step);
+        }
+    }
     if (build_compositor) {
         const comp = b.addExecutable(.{
             .name = "kairo-compositor",

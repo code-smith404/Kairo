@@ -3,6 +3,7 @@ pub const theme = @import("core/theme.zig");
 pub const util = @import("core/util.zig");
 pub const paths = @import("core/paths.zig");
 pub const ipc = @import("core/ipc.zig");
+pub const png = @import("core/png.zig");
 pub const version = @import("core/version.zig").string;
 pub const layout = @import("wm/layout.zig");
 pub const tags = @import("wm/tags.zig");
