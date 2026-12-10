@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Headless smoke test for kairo-compositor.
+#
+# Boots the compositor with the headless backend, connects a real xdg-shell
+# client, and asserts that windows are tiled and that the control socket
+# answers. Requires wlroots headers and wayland-scanner.
+#
+#   ./scripts/smoke-test.sh
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-/tmp/kairo-zig-cache}"
+BUILD="${KAIRO_BUILD_PREFIX:-/tmp/kairo-build}"
+PROTO="${KAIRO_PROTOCOL_DIR:-/tmp/kairo-protocols}"
+RUNTIME="${KAIRO_TEST_RUNTIME:-/tmp/kairo-runtime-$(id -u)}"
+WORK="$(mktemp -d)"
+SOCK="$WORK/control.sock"
+PASS=0
+FAIL=0
+
+cleanup() {
+  [ -n "${COMP_PID:-}" ] && kill "$COMP_PID" 2>/dev/null
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+check() {
+  local label="$1" expected="$2" actual="$3"
+  if [ "$expected" = "$actual" ]; then
+    printf '  \033[32mok\033[0m   %-42s %s\n' "$label" "$actual"
+    PASS=$((PASS + 1))
+  else
+    printf '  \033[31mFAIL\033[0m %-42s expected %s, got %s\n' "$label" "$expected" "$actual"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+step() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+
+step "Preparing"
+bash scripts/gen-protocols.sh "$PROTO" >/dev/null 2>&1 || true
+mkdir -p "$RUNTIME" && chmod 700 "$RUNTIME"
+zig build -Dcompositor-bin --prefix "$BUILD" || { echo "build failed"; exit 1; }
+wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-client-protocol.h"
+wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-protocol.c"
+zig cc -o "$WORK/client" src/compositor/test-client.c "$PROTO/xdg-shell-protocol.c" \
+  -I"$PROTO" $(pkg-config --cflags --libs wayland-client) || { echo "test client build failed"; exit 1; }
+
+export XDG_RUNTIME_DIR="$RUNTIME"
+export KAIRO_SOCKET="$SOCK"
+unset WAYLAND_DISPLAY
+
+step "Booting compositor (headless)"
+"$BUILD/bin/kairo-compositor" --headless --exit-after 12000 >"$WORK/comp.log" 2>&1 &
+COMP_PID=$!
+
+for _ in $(seq 1 50); do
+  [ -S "$SOCK" ] && break
+  sleep 0.1
+done
+if [ ! -S "$SOCK" ]; then
+  echo "compositor did not start:"; cat "$WORK/comp.log"; exit 1
+fi
+
+DISPLAY_NAME=$(grep -o 'wayland-[0-9]*' "$WORK/comp.log" | head -1)
+export WAYLAND_DISPLAY="${DISPLAY_NAME:-wayland-0}"
+check "wayland display created" "yes" "$([ -n "$DISPLAY_NAME" ] && echo yes || echo no)"
+
+step "Protocol advertisement"
+GLOBALS=$(wayland-info 2>/dev/null)
+for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output; do
+  check "advertises $iface" "yes" "$(echo "$GLOBALS" | grep -q "'$iface'" && echo yes || echo no)"
+done
+
+step "Control socket"
+check "ping" "pong" "$("$BUILD/bin/kairo" ctl ping --socket "$SOCK")"
+check "initial workspace" "workspace 1" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | cut -d, -f1)"
+
+step "Single window fills the tiled area"
+"$WORK/client" one 4 >"$WORK/c1.log" 2>&1 &
+sleep 1.2
+FULL=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')
+check "one window configured" "1264x704" "$FULL"
+check "view count" "views 1" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | cut -d, -f3 | sed 's/^ //')"
+
+step "Two windows split master and stack"
+"$WORK/client" two 4 >"$WORK/c2.log" 2>&1 &
+sleep 1.2
+MASTER=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')
+STACK=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c2.log" | tail -1 | sed 's/.* //')
+check "master width" "758x704" "$MASTER"
+check "stack width" "498x704" "$STACK"
+check "view count" "views 2" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | cut -d, -f3 | sed 's/^ //')"
+
+step "Layout switching"
+"$BUILD/bin/kairo" ctl layout monocle --socket "$SOCK" >/dev/null
+sleep 0.6
+check "monocle gives full area" "1264x704" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')"
+"$BUILD/bin/kairo" ctl layout tile --socket "$SOCK" >/dev/null
+sleep 0.4
+
+step "Workspace switching"
+check "switch to workspace 3" "workspace switched" "$("$BUILD/bin/kairo" ctl workspace 3 --socket "$SOCK")"
+check "active workspace" "workspace 3" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | cut -d, -f1)"
+
+step "Shutdown"
+"$BUILD/bin/kairo" ctl quit --socket "$SOCK" >/dev/null 2>&1
+for _ in $(seq 1 40); do
+  kill -0 "$COMP_PID" 2>/dev/null || break
+  sleep 0.1
+done
+check "process exited" "yes" "$(kill -0 "$COMP_PID" 2>/dev/null && echo no || echo yes)"
+COMP_PID=""
+
+printf '\n\033[1m%d passed, %d failed\033[0m\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

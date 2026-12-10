@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Generate Wayland protocol headers required by wlroots headers.
+# Some distributions (Debian) do not ship them with libwlroots-dev.
+set -euo pipefail
+OUT="${1:-/tmp/kairo-protocols}"
+mkdir -p "$OUT"
+WP="${WAYLAND_PROTOCOLS_DIR:-/usr/share/wayland-protocols}"
+
+gen() {
+  local xml="$1" name="$2"
+  if [ -f "$xml" ] && [ ! -f "$OUT/$name" ]; then
+    wayland-scanner server-header "$xml" "$OUT/$name"
+    echo "generated $name"
+  fi
+}
+
+gen "$WP/stable/xdg-shell/xdg-shell.xml" xdg-shell-protocol.h
+gen "$WP/unstable/fullscreen-shell/fullscreen-shell-unstable-v1.xml" fullscreen-shell-unstable-v1-protocol.h
+gen "$WP/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml" pointer-constraints-unstable-v1-protocol.h
+gen "$WP/unstable/tablet/tablet-unstable-v2.xml" tablet-unstable-v2-protocol.h
+gen "$WP/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml" idle-inhibit-unstable-v1-protocol.h
+gen "$WP/unstable/relative-pointer/relative-pointer-unstable-v1.xml" relative-pointer-unstable-v1-protocol.h
+gen "$WP/unstable/xdg-output/xdg-output-unstable-v1.xml" xdg-output-unstable-v1-protocol.h
+gen "$WP/stable/presentation-time/presentation-time.xml" presentation-time-protocol.h
+gen "$WP/stable/viewporter/viewporter.xml" viewporter-protocol.h
+echo "headers in $OUT"
