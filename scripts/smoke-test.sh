@@ -92,6 +92,19 @@ check "master width" "758x704" "$MASTER"
 check "stack width" "498x704" "$STACK"
 check "view count" "views 2" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | cut -d, -f3 | sed 's/^ //')"
 
+step "Pointer hit testing"
+"$BUILD/bin/kairo" ctl pointer 380,360 --socket "$SOCK" >/dev/null
+check "hover over master window" "hovered one" "$("$BUILD/bin/kairo" ctl pointer-state --socket "$SOCK")"
+"$BUILD/bin/kairo" ctl pointer 1200,100 --socket "$SOCK" >/dev/null
+check "hover over stack window" "hovered two" "$("$BUILD/bin/kairo" ctl pointer-state --socket "$SOCK")"
+"$BUILD/bin/kairo" ctl pointer 1275,5 --socket "$SOCK" >/dev/null
+check "hover outside windows" "hovered none" "$("$BUILD/bin/kairo" ctl pointer-state --socket "$SOCK")"
+
+step "Click to focus"
+"$BUILD/bin/kairo" ctl pointer 380,360 --socket "$SOCK" >/dev/null
+"$BUILD/bin/kairo" ctl click --socket "$SOCK" >/dev/null
+check "click focuses window" "focused one" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | sed 's/.*focused \([^,]*\).*/focused \1/')"
+
 step "Layout switching"
 "$BUILD/bin/kairo" ctl layout monocle --socket "$SOCK" >/dev/null
 sleep 0.6

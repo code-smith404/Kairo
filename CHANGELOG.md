@@ -54,8 +54,15 @@ compositor.
   Opt-in build: `-Dcompositor-bin`. Verified by `scripts/smoke-test.sh` (17/17).
 - `shim.c`: C accessors for the Wlroots anonymous unions that translate-c
   flattens, so the Zig side can read `xdg_surface.toplevel` and the device union.
-- Not implemented: bar, notification daemon, pointer input, layer-shell,
-  XWayland, and a DRM/KMS-tested session.
+- Pointer input: wlr_cursor with an xcursor theme, per-output cursor scaling,
+  surface hit testing, hover enter/motion/axis/frame dispatch, and
+  click-to-focus.
+- Control socket additions: `pointer x,y`, `pointer-state`, `click`, and a
+  `state` reply that now reports the focused and hovered window.
+- Fixed headless startup when `wlr_backend_autocreate` wraps the headless
+  backend in a multi backend, which had silently skipped device creation.
+- Not implemented: bar, notification daemon, layer-shell, XWayland, and a
+  DRM/KMS-tested session.
 
 ### Fixed during development
 

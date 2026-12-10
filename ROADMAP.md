@@ -25,9 +25,10 @@ The blocking piece for a usable session. Target: wlroots 0.19, Zig, single
 event loop, damage-tracked rendering.
 
 > Current state: `src/compositor/main.zig` boots on the wlroots headless backend
-> and tiles real xdg-shell clients (`scripts/smoke-test.sh`, 17/17). Remaining
-> before it can host a session: pointer input, layer-shell (bar), DRM/KMS-tested
-> output, damage tracking, and a session entry in the installer.
+> and tiles real xdg-shell clients with keyboard and pointer input
+> (`scripts/smoke-test.sh`, 21/21). Remaining before it can host a session:
+> layer-shell (bar), DRM/KMS-tested output, damage tracking, and a session entry
+> in the installer.
 
 - [ ] Backend selection (DRM/KMS + libinput, headless for tests)
 - [ ] Output management, multi-monitor, hotplug

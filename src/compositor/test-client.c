@@ -151,7 +151,8 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 };
 
 int main(int argc, char **argv) {
-	const char *title = argc > 1 ? argv[1] : "kairo-test";
+	const char *app_id = argc > 1 ? argv[1] : "kairo-test";
+	const char *title = argc > 3 ? argv[3] : app_id;
 	const int seconds = argc > 2 ? atoi(argv[2]) : 2;
 
 	struct wl_display *display = wl_display_connect(NULL);
@@ -175,7 +176,7 @@ int main(int argc, char **argv) {
 	toplevel = xdg_surface_get_toplevel(xdg_surface);
 	xdg_toplevel_add_listener(toplevel, &toplevel_listener, NULL);
 	xdg_toplevel_set_title(toplevel, title);
-	xdg_toplevel_set_app_id(toplevel, "kairo.test");
+	xdg_toplevel_set_app_id(toplevel, app_id);
 	wl_surface_commit(surface);
 
 	for (int i = 0; i < seconds * 20; i++) {

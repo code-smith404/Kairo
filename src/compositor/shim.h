@@ -10,6 +10,8 @@
 
 struct wlr_xdg_toplevel *kairo_xdg_toplevel(struct wlr_xdg_surface *surface);
 bool kairo_xdg_is_toplevel(struct wlr_xdg_surface *surface);
+const char *kairo_xdg_app_id(struct wlr_xdg_surface *surface);
+const char *kairo_xdg_title(struct wlr_xdg_surface *surface);
 struct wlr_keyboard *kairo_device_keyboard(struct wlr_input_device *device);
 bool kairo_output_layout_box(struct wlr_output_layout *layout, int *x, int *y,
 		int *width, int *height);

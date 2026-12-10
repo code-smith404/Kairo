@@ -26,6 +26,28 @@ bool kairo_xdg_is_toplevel(struct wlr_xdg_surface *surface) {
 	return surface != NULL && surface->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL;
 }
 
+const char *kairo_xdg_app_id(struct wlr_xdg_surface *surface) {
+	if (surface == NULL) {
+		return NULL;
+	}
+	struct wlr_xdg_toplevel *toplevel = surface->toplevel;
+	if (toplevel == NULL || toplevel->app_id == NULL || toplevel->app_id[0] == '\0') {
+		return NULL;
+	}
+	return toplevel->app_id;
+}
+
+const char *kairo_xdg_title(struct wlr_xdg_surface *surface) {
+	if (surface == NULL) {
+		return NULL;
+	}
+	struct wlr_xdg_toplevel *toplevel = surface->toplevel;
+	if (toplevel == NULL || toplevel->title == NULL || toplevel->title[0] == '\0') {
+		return NULL;
+	}
+	return toplevel->title;
+}
+
 struct wlr_keyboard *kairo_device_keyboard(struct wlr_input_device *device) {
 	if (device == NULL || device->type != WLR_INPUT_DEVICE_KEYBOARD) {
 		return NULL;

@@ -49,14 +49,16 @@ bash scripts/smoke-test.sh
 ```
 
 The script boots the compositor with the headless backend, connects a real
-xdg-shell client (`src/compositor/test-client.c`), and checks 17 things:
+xdg-shell client (`src/compositor/test-client.c`), and checks 21 things:
 advertised globals, the control socket, single-window tiling, two-window
-master/stack split, monocle, workspace switching, and clean shutdown.
+master/stack split, pointer hit testing inside and outside windows,
+click-to-focus, monocle, workspace switching, and clean shutdown.
 
 ### Running on real hardware
 
-The compositor currently is not a complete session: it has no pointer input, no
-layer-shell client support, and has not yet been run on DRM/KMS hardware. Do not
+The compositor currently is not a complete session: it has no layer-shell client
+support (needed for a bar), no notifications, and has not yet been run on
+DRM/KMS hardware. Do not
 add it to a login session expecting a usable desktop yet. See `ROADMAP.md`.
 
 ## Keeping build caches out of the tree

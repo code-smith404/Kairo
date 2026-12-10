@@ -22,13 +22,13 @@ JavaScript served from localhost — no Electron, no bundled browser.
 | CLI: `doctor`, `config`, `theme`, `ctl`, `ipc-serve`, `session --dry-run` | Working | CLI smoke runs |
 | IPC control socket (line-delimited JSON) | Working | live request/response run |
 | Installer / uninstaller for Arch | Written | shell syntax check only |
-| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard focus, tiling, workspaces, control socket | Working headless | `scripts/smoke-test.sh` (17/17) |
-| Bar, notification daemon, locker, screenshot tool, pointer input, layer-shell, XWayland | **Not implemented** | — |
+| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, control socket | Working headless | `scripts/smoke-test.sh` (21/21) |
+| Bar, notification daemon, locker, screenshot tool, layer-shell, XWayland | **Not implemented** | — |
 
 Nothing above claims more than it has been run through. The compositor boots and
-tiles real clients on the wlroots headless backend, but it has not run on DRM/KMS
-real hardware, has no pointer/mouse support, and has no bar, notification daemon,
-locker or screenshot integration yet. It is an opt-in build (`-Dcompositor-bin`)
+tiles real clients on the wlroots headless backend with working keyboard and
+pointer input, but it has not run on DRM/KMS real hardware and has no bar,
+notification daemon, locker or screenshot integration yet. It is an opt-in build (`-Dcompositor-bin`)
 so the default build stays free of system library dependencies. See
 [ROADMAP.md](ROADMAP.md).
 
@@ -89,6 +89,19 @@ kairo config validate # check ~/.config/kairo/config.json
 kairo theme list
 kairo theme apply kairo-ember
 kairo settings --open
+```
+
+### Controlling a running compositor
+
+```sh
+kairo ctl ping
+kairo ctl state                  # workspace, layout, window count, focus
+kairo ctl workspace 3
+kairo ctl layout monocle
+kairo ctl pointer 640,360        # move the cursor (hover/focus follows)
+kairo ctl pointer-state          # which window is under the cursor
+kairo ctl click                  # left click at the cursor
+kairo ctl quit
 ```
 
 ## Layout

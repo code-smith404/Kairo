@@ -18,6 +18,7 @@ const c = @cImport({
     @cInclude("wayland-server.h");
     @cInclude("wlr/backend.h");
     @cInclude("wlr/backend/headless.h");
+    @cInclude("wlr/backend/multi.h");
     @cInclude("wlr/render/wlr_renderer.h");
     @cInclude("wlr/render/allocator.h");
     @cInclude("wlr/types/wlr_compositor.h");
@@ -28,6 +29,10 @@ const c = @cImport({
     @cInclude("wlr/types/wlr_keyboard.h");
     @cInclude("wlr/types/wlr_input_device.h");
     @cInclude("wlr/types/wlr_matrix.h");
+    @cInclude("wlr/types/wlr_cursor.h");
+    @cInclude("wlr/types/wlr_xcursor_manager.h");
+    @cInclude("wlr/types/wlr_pointer.h");
+    @cInclude("wlr/types/wlr_surface.h");
     @cInclude("xkbcommon/xkbcommon.h");
     @cInclude("stdlib.h");
 });
@@ -38,6 +43,8 @@ const Notify = *const fn ([*c]c.wl_listener, ?*anyopaque) callconv(.c) void;
 // translate-c flattens.
 extern fn kairo_xdg_toplevel(surface: [*c]c.wlr_xdg_surface) ?*c.wlr_xdg_toplevel;
 extern fn kairo_xdg_is_toplevel(surface: [*c]c.wlr_xdg_surface) bool;
+extern fn kairo_xdg_app_id(surface: [*c]c.wlr_xdg_surface) ?[*:0]const u8;
+extern fn kairo_xdg_title(surface: [*c]c.wlr_xdg_surface) ?[*:0]const u8;
 extern fn kairo_device_keyboard(device: [*c]c.wlr_input_device) ?*c.wlr_keyboard;
 extern fn kairo_output_layout_box(layout: *c.wlr_output_layout, x: *c_int, y: *c_int, width: *c_int, height: *c_int) bool;
 
@@ -85,6 +92,12 @@ const Server = struct {
     xdg_shell: *c.wlr_xdg_shell = undefined,
     seat: *c.wlr_seat = undefined,
     output_layout: *c.wlr_output_layout = undefined,
+    cursor: *c.wlr_cursor = undefined,
+    cursor_mgr: *c.wlr_xcursor_manager = undefined,
+    pointer_focus: ?*c.wlr_surface = null,
+    pointer_view: ?*View = null,
+    has_keyboard: bool = false,
+    has_pointer: bool = false,
 
     views: std.ArrayList(*View),
     /// Allocates listener contexts that live until shutdown.
@@ -183,6 +196,33 @@ const Server = struct {
         c.wlr_xdg_toplevel_send_close(view.xdg);
     }
 
+    /// Moves the cursor and re-routes hover state. Used by the control socket
+    /// (scripting, and the headless smoke test, which has no real device).
+    fn warpPointer(self: *Server, x: f64, y: f64) void {
+        _ = c.wlr_cursor_warp(self.cursor, null, x, y);
+        var now: c.timespec = undefined;
+        _ = std.os.linux.clock_gettime(std.os.linux.CLOCK.MONOTONIC, @ptrCast(&now));
+        const ms: u32 = @intCast(@max(0, now.tv_sec) * 1000 + @divTrunc(now.tv_nsec, 1_000_000));
+        pointerMotion(self, ms);
+    }
+
+    /// Synthesises a left press/release at the current pointer position so the
+    /// click-to-focus path can be exercised without hardware.
+    fn clickPointer(self: *Server) void {
+        var now: c.timespec = undefined;
+        _ = std.os.linux.clock_gettime(std.os.linux.CLOCK.MONOTONIC, @ptrCast(&now));
+        const ms: u32 = @intCast(@max(0, now.tv_sec) * 1000 + @divTrunc(now.tv_nsec, 1_000_000));
+        if (hitTest(self, self.cursor.*.x, self.cursor.*.y)) |hit| self.focus(hit.view);
+        _ = c.wlr_seat_pointer_notify_button(self.seat, ms, 0x110, c.WLR_BUTTON_PRESSED);
+        _ = c.wlr_seat_pointer_notify_button(self.seat, ms, 0x110, c.WLR_BUTTON_RELEASED);
+        c.wlr_seat_pointer_notify_frame(self.seat);
+    }
+
+    fn appId(self: *Server, view: ?*View) []const u8 {
+        _ = self;
+        return appIdOf(view);
+    }
+
     fn spawn(self: *Server, command: []const u8) void {
         var child = std.process.Child.init(&.{ "/bin/sh", "-c", command }, self.alloc);
         child.stdin_behavior = .Ignore;
@@ -223,6 +263,7 @@ fn onNewOutput(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void
     frame.* = .{ .server = server, .output = output };
     attach(frame, &output.*.events.frame, onOutputFrame);
 
+    _ = c.wlr_xcursor_manager_load(server.cursor_mgr, output.*.scale);
     server.outputs += 1;
     std.log.info("output {d}x{d}", .{ output.*.width, output.*.height });
 }
@@ -378,12 +419,117 @@ fn onNewXdgSurface(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) 
     std.log.info("new toplevel", .{});
 }
 
+fn appIdOf(view: ?*View) []const u8 {
+    const v = view orelse return "none";
+    const id = kairo_xdg_app_id(v.xdg) orelse return "unknown";
+    return std.mem.span(id);
+}
+
+// ---------- pointer ----------
+
+const Hit = struct {
+    view: *View,
+    surface: *c.wlr_surface,
+    sx: f64,
+    sy: f64,
+};
+
+/// Topmost mapped view on the active workspace under layout coordinates.
+fn hitTest(server: *Server, x: f64, y: f64) ?Hit {
+    var i = server.views.items.len;
+    while (i > 0) {
+        i -= 1;
+        const view = server.views.items[i];
+        if (!view.mapped or view.workspace != server.workspace) continue;
+        const vx: f64 = @floatFromInt(view.x);
+        const vy: f64 = @floatFromInt(view.y);
+        if (x < vx or y < vy) continue;
+        const vw: f64 = @floatFromInt(view.w);
+        const vh: f64 = @floatFromInt(view.h);
+        if (x >= vx + vw or y >= vy + vh) continue;
+
+        var sub_x: f64 = 0;
+        var sub_y: f64 = 0;
+        const surface = c.wlr_xdg_surface_surface_at(view.xdg, x - vx, y - vy, &sub_x, &sub_y);
+        if (surface == null) continue;
+        return .{ .view = view, .surface = surface, .sx = sub_x, .sy = sub_y };
+    }
+    return null;
+}
+
+/// Updates pointer focus and forwards the motion to the client under it.
+fn pointerMotion(server: *Server, time_msec: u32) void {
+    const hit = hitTest(server, server.cursor.*.x, server.cursor.*.y);
+    server.pointer_view = if (hit) |h| h.view else null;
+    if (hit) |h| {
+        if (server.pointer_focus != h.surface) {
+            c.wlr_seat_pointer_notify_enter(server.seat, h.surface, h.sx, h.sy);
+            server.pointer_focus = h.surface;
+        }
+        c.wlr_seat_pointer_notify_motion(server.seat, time_msec, h.sx, h.sy);
+    } else {
+        if (server.pointer_focus != null) {
+            c.wlr_seat_pointer_clear_focus(server.seat);
+            server.pointer_focus = null;
+        }
+    }
+    c.wlr_seat_pointer_notify_frame(server.seat);
+}
+
+fn onCursorMotion(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    const server = fromListener(listener).server;
+    const event: *c.wlr_event_pointer_motion = @ptrCast(@alignCast(data.?));
+    c.wlr_cursor_move(server.cursor, event.*.device, event.*.delta_x, event.*.delta_y);
+    pointerMotion(server, event.*.time_msec);
+}
+
+fn onCursorMotionAbsolute(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    const server = fromListener(listener).server;
+    const event: *c.wlr_event_pointer_motion_absolute = @ptrCast(@alignCast(data.?));
+    c.wlr_cursor_warp_absolute(server.cursor, event.*.device, event.*.x, event.*.y);
+    pointerMotion(server, event.*.time_msec);
+}
+
+fn onCursorButton(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    const server = fromListener(listener).server;
+    const event: *c.wlr_event_pointer_button = @ptrCast(@alignCast(data.?));
+
+    if (event.*.state == c.WLR_BUTTON_PRESSED) {
+        // Clicking a window gives it keyboard focus, like any desktop.
+        if (hitTest(server, server.cursor.*.x, server.cursor.*.y)) |hit| {
+            if (server.focused != hit.view) server.focus(hit.view);
+        }
+    }
+    _ = c.wlr_seat_pointer_notify_button(server.seat, event.*.time_msec, event.*.button, event.*.state);
+    c.wlr_seat_pointer_notify_frame(server.seat);
+}
+
+fn onCursorAxis(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    const server = fromListener(listener).server;
+    const event: *c.wlr_event_pointer_axis = @ptrCast(@alignCast(data.?));
+    c.wlr_seat_pointer_notify_axis(server.seat, event.*.time_msec, event.*.orientation, event.*.delta, event.*.delta_discrete, event.*.source);
+    c.wlr_seat_pointer_notify_frame(server.seat);
+}
+
+fn onCursorFrame(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    _ = data;
+    const server = fromListener(listener).server;
+    c.wlr_seat_pointer_notify_frame(server.seat);
+}
+
 // ---------- input ----------
 
 fn onNewInput(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
     const device: *c.wlr_input_device = @ptrCast(@alignCast(data.?));
     const server = fromListener(listener).server;
 
+    if (device.*.type == c.WLR_INPUT_DEVICE_POINTER) {
+        c.wlr_cursor_attach_input_device(server.cursor, device);
+        server.has_pointer = true;
+        updateSeatCapabilities(server, device);
+        std.log.info("pointer added", .{});
+        return;
+    }
     if (device.*.type != c.WLR_INPUT_DEVICE_KEYBOARD) return;
     const keyboard: *c.wlr_keyboard = kairo_device_keyboard(device) orelse return;
 
@@ -401,8 +547,19 @@ fn onNewInput(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void 
     attach(kb_listener, &keyboard.*.events.key, onKey);
 
     c.wlr_seat_set_keyboard(server.seat, device);
-    c.wlr_seat_set_capabilities(server.seat, c.WL_SEAT_CAPABILITY_KEYBOARD);
+    server.has_keyboard = true;
+    updateSeatCapabilities(server, device);
     std.log.info("keyboard added", .{});
+}
+
+/// Devices come and go, so capabilities are recomputed rather than replaced.
+fn updateSeatCapabilities(server: *Server, device: *c.wlr_input_device) void {
+    var caps: u32 = 0;
+    if (server.has_keyboard) caps |= c.WL_SEAT_CAPABILITY_KEYBOARD;
+    if (server.has_pointer) caps |= c.WL_SEAT_CAPABILITY_POINTER;
+    c.wlr_seat_set_capabilities(server.seat, caps);
+    // wl_seat needs the last device to advertise itself properly.
+    _ = device;
 }
 
 fn onKey(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
@@ -558,11 +715,34 @@ fn onIpcReadable(fd: c_int, mask: u32, data: ?*anyopaque) callconv(.c) i32 {
             ok = false;
             message = "unknown layout";
         }
+    } else if (std.mem.eql(u8, req.cmd, "pointer")) {
+        const arg = req.arg orelse "";
+        const comma = std.mem.indexOfScalar(u8, arg, ',') orelse {
+            writeAll(client, "{\"ok\":false,\"message\":\"expected x,y\"}\n");
+            return 0;
+        };
+        const x = std.fmt.parseFloat(f64, arg[0..comma]) catch {
+            writeAll(client, "{\"ok\":false,\"message\":\"bad x\"}\n");
+            return 0;
+        };
+        const y = std.fmt.parseFloat(f64, arg[comma + 1 ..]) catch {
+            writeAll(client, "{\"ok\":false,\"message\":\"bad y\"}\n");
+            return 0;
+        };
+        ipc_ctx.server.warpPointer(x, y);
+        message = "pointer moved";
+    } else if (std.mem.eql(u8, req.cmd, "pointer-state")) {
+        message = std.fmt.allocPrint(a, "hovered {s}", .{ipc_ctx.server.appId(ipc_ctx.server.pointer_view)}) catch "hovered ?";
+    } else if (std.mem.eql(u8, req.cmd, "click")) {
+        ipc_ctx.server.clickPointer();
+        message = "clicked";
     } else if (std.mem.eql(u8, req.cmd, "state")) {
-        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}", .{
+        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}", .{
             ipc_ctx.server.workspace + 1,
             ipc_ctx.server.layout.kind.name(),
             ipc_ctx.server.views.items.len,
+            ipc_ctx.server.appId(ipc_ctx.server.focused),
+            ipc_ctx.server.appId(ipc_ctx.server.pointer_view),
         }) catch "state";
         message = out;
     } else if (std.mem.eql(u8, req.cmd, "quit")) {
@@ -708,6 +888,25 @@ pub fn main() !void {
     server.xdg_shell = c.wlr_xdg_shell_create(server.display);
     server.seat = c.wlr_seat_create(server.display, "seat0");
 
+    server.cursor = c.wlr_cursor_create() orelse return error.CursorFailed;
+    c.wlr_cursor_attach_output_layout(server.cursor, server.output_layout);
+    server.cursor_mgr = c.wlr_xcursor_manager_create(null, 24) orelse return error.XcursorFailed;
+    _ = c.wlr_xcursor_manager_load(server.cursor_mgr, 1.0);
+    c.wlr_xcursor_manager_set_cursor_image(server.cursor_mgr, "left_ptr", server.cursor);
+
+    const cursor_events = [_]struct { signal: *c.wl_signal, func: Notify }{
+        .{ .signal = &server.cursor.*.events.motion, .func = onCursorMotion },
+        .{ .signal = &server.cursor.*.events.motion_absolute, .func = onCursorMotionAbsolute },
+        .{ .signal = &server.cursor.*.events.button, .func = onCursorButton },
+        .{ .signal = &server.cursor.*.events.axis, .func = onCursorAxis },
+        .{ .signal = &server.cursor.*.events.frame, .func = onCursorFrame },
+    };
+    for (cursor_events) |item| {
+        const ctx = arena.allocator().create(Ctx) catch return error.OutOfMemory;
+        ctx.* = .{ .server = &server };
+        attach(ctx, item.signal, item.func);
+    }
+
     const new_output = arena.allocator().create(Ctx) catch return error.OutOfMemory;
     new_output.* = .{ .server = &server };
     attach(new_output, &server.backend.*.events.new_output, onNewOutput);
@@ -723,16 +922,24 @@ pub fn main() !void {
     const requested_socket = if (socket_path.len > 0) socket_path else default_socket;
     try startIpc(&server, requested_socket);
 
+    if (!c.wlr_backend_start(server.backend)) return error.BackendStartFailed;
+
+    // The headless backend starts with no inputs, and may or may not create an
+    // output, so fill in whatever is missing for a usable test setup.
     if (headless) {
-        if (c.wlr_backend_is_headless(server.backend)) {
-            const output = c.wlr_headless_add_output(server.backend, 1280, 720);
-            if (output != null) {
-                std.log.info("headless output {d}x{d}", .{ output.*.width, output.*.height });
+        if (findHeadlessBackend(server.backend)) |hb| {
+            const pointer = c.wlr_headless_add_input_device(hb, c.WLR_INPUT_DEVICE_POINTER);
+            if (pointer == null) std.log.warn("headless pointer unavailable", .{});
+            if (server.outputs == 0) {
+                const output = c.wlr_headless_add_output(hb, 1280, 720);
+                if (output != null) {
+                    std.log.info("headless output {d}x{d}", .{ output.*.width, output.*.height });
+                }
             }
+        } else {
+            std.log.warn("no headless backend found", .{});
         }
     }
-
-    if (!c.wlr_backend_start(server.backend)) return error.BackendStartFailed;
 
     const socket_c = c.wl_display_add_socket_auto(server.display);
     if (socket_c == null) return error.SocketFailed;
@@ -762,6 +969,21 @@ pub fn main() !void {
     if (ipc_ctx.path.len > 0) server.alloc.free(ipc_ctx.path);
     ipc_ctx.path = &.{};
     server.lifetimes.deinit();
+}
+
+fn headlessFind(backend: [*c]c.wlr_backend, data: ?*anyopaque) callconv(.c) void {
+    const slot: *?*c.wlr_backend = @ptrCast(@alignCast(data.?));
+    if (slot.* == null and c.wlr_backend_is_headless(backend)) slot.* = backend;
+}
+
+/// wlr_backend_autocreate can wrap the headless backend in a multi backend,
+/// in which case wlr_backend_is_headless() is false for the returned pointer.
+fn findHeadlessBackend(backend: *c.wlr_backend) ?*c.wlr_backend {
+    if (c.wlr_backend_is_headless(backend)) return backend;
+    if (!c.wlr_backend_is_multi(backend)) return null;
+    var found: ?*c.wlr_backend = null;
+    c.wlr_multi_for_each_backend(backend, headlessFind, @ptrCast(&found));
+    return found;
 }
 
 /// libwayland requires XDG_RUNTIME_DIR. Inside containers it is often set but
