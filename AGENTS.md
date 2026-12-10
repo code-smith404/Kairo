@@ -8,11 +8,13 @@ early Rust prototype whose layout/tag/input semantics informed `src/wm/`).
 ## Layout
 - `src/core/` — config, theme generation, IPC protocol, paths, logging, utilities.
 - `src/wm/` — pure desktop logic (layout, tags, keybindings, rules). Unit-tested.
+- `src/bar/` — `kairo-bar`, a separate-process layer-shell status bar with a
+  built-in 5x7 bitmap font (no fontconfig/cairo); built with `-Dbar-bin`.
 - `src/settings/` — local settings server + UI in `data/ui/`.
 - `src/compositor/` — wlroots compositor. Builds only with `-Dcompositor-bin`
   (not in the default build) and needs generated protocol headers
   (`scripts/gen-protocols.sh`) plus wlroots 0.15+ headers. `scripts/smoke-test.sh`
-  is the headless verification (25 checks: globals, IPC, tiling, pointer hit
+  is the headless verification (42 checks: globals, layer shell, bar, IPC, tiling, pointer hit
   testing, click-to-focus, reordering, monocle, workspaces, clean shutdown). The test
   clients live in /tmp; `scripts/smoke-test.sh` builds them. Anonymous C unions are reached through
   `shim.c`, not translate-c.
@@ -22,9 +24,11 @@ early Rust prototype whose layout/tag/input semantics informed `src/wm/`).
 ## Commands
 - `zig build` — builds the `kairo` CLI (no system deps).
 - `zig build test` — unit tests.
-- `zig build -Dcompositor-bin` — compositor; needs wlroots headers and generated
+- `zig build -Dcompositor-bin` — compositor; needs wlroots 0.15 headers and generated
   protocol headers (`scripts/gen-protocols.sh`). Currently built against wlroots
   0.15 in this container; verified headless by `scripts/smoke-test.sh`.
+- `zig build -Dbar-bin` — kairo-bar; needs wayland-client and the generated
+  client protocol headers from `scripts/gen-protocols.sh`.
 - `bash scripts/preview.sh` — build and serve settings UI on `$PORT`.
 - `zig fmt src build.zig` before committing.
 

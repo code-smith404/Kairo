@@ -3,6 +3,22 @@
 All notable changes to Kairo. Format follows Keep a Changelog; versions use
 Semantic Versioning. Nothing is listed as working unless it has been run.
 
+## [Unreleased]
+
+### Added
+
+- Layer-shell (`wlr_layer_shell_v1`) in the compositor: anchored surfaces,
+  margins, exclusive zones that shrink the tiling area. Headless-tested.
+- `kairo-bar` (`zig build -Dbar-bin`): separate-process layer-shell status bar
+  with workspaces, focused window title, clock, battery/network/audio readers
+  and a built-in 5x7 bitmap font (no fontconfig/cairo). Headless-tested.
+- Floating windows and fullscreen, including rule-driven `float`/`fullscreen`
+  state at map time, and pointer move/resize grabs on floating views.
+- Control-socket commands: `float`, `fullscreen`, `drag`, `resize-drag`, and
+  the compositor `state` message now carries the focused window title.
+- Smoke test grown from 25 to 42 checks; unit tests cover the bar's font,
+  canvas, state parsing, clock formatting and system readers.
+
 ## [0.1.0] — 2026-12-10
 
 First foundation release. This is **not** yet a bootable desktop: there is no

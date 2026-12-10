@@ -22,12 +22,14 @@ JavaScript served from localhost — no Electron, no bundled browser.
 | CLI: `doctor`, `config`, `theme`, `ctl`, `ipc-serve`, `session --dry-run` | Working | CLI smoke runs |
 | IPC control socket (line-delimited JSON) | Working | live request/response run |
 | Installer / uninstaller for Arch | Written | shell syntax check only |
-| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, window reordering, control socket | Working headless | `scripts/smoke-test.sh` (25/25) |
-| Bar, notification daemon, locker, screenshot tool, layer-shell, XWayland | **Not implemented** — `kairo screenshot` and `kairo lock` exit with an explanation | — |
+| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, window reordering, control socket | Working headless | `scripts/smoke-test.sh` (42/42) |
+| Bar (`kairo-bar`): layer-shell client, workspaces, title, clock, battery/network/audio, built-in bitmap font | Working headless | `scripts/smoke-test.sh` bar checks |
+| Notification daemon, locker, screenshot tool, XWayland | **Not implemented** — `kairo screenshot` and `kairo lock` exit with an explanation | — |
 
 Nothing above claims more than it has been run through. The compositor boots and
 tiles real clients on the wlroots headless backend with working keyboard and
-pointer input, but it has not run on DRM/KMS real hardware and has no bar,
+pointer input, layer-shell surfaces, floating/fullscreen windows and a status
+bar, but it has not run on DRM/KMS real hardware and has no
 notification daemon, locker or screenshot integration yet. It is an opt-in build (`-Dcompositor-bin`)
 so the default build stays free of system library dependencies. See
 [ROADMAP.md](ROADMAP.md).

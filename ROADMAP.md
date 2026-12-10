@@ -26,9 +26,11 @@ event loop, damage-tracked rendering.
 
 > Current state: `src/compositor/main.zig` boots on the wlroots headless backend
 > and tiles real xdg-shell clients with keyboard and pointer input
-> (`scripts/smoke-test.sh`, 25/25). Remaining before it can host a session:
-> layer-shell (bar), floating/fullscreen layers, DRM/KMS-tested output, damage
-> tracking, and a session entry in the installer.
+> (`scripts/smoke-test.sh`, 42/42). Layer-shell with exclusive zones, a
+> separate-process bar (`kairo-bar`), floating windows, fullscreen and
+> pointer move/resize grabs are implemented and headless-tested. Remaining
+> before it can host a session: DRM/KMS-tested output, damage tracking, and a
+> session entry in the installer.
 
 - [x] Backend selection (wlroots autocreate; headless for tests)
 - [x] Headless integration test (`scripts/smoke-test.sh`)
@@ -39,9 +41,11 @@ event loop, damage-tracked rendering.
 - [x] Control socket on the Wayland event loop
 - [ ] Output management, multi-monitor, hotplug
 - [ ] xdg-shell popups (menus, tooltips)
-- [ ] layer-shell for bar/notifications
-- [ ] Floating layer and fullscreen
-- [ ] Resize/move grabs with the pointer
+- [x] layer-shell for bar/notifications (anchored surfaces, exclusive zones —
+      headless-tested; only top/bottom single-output placement)
+- [x] Floating layer and fullscreen
+- [x] Resize/move grabs with the pointer (floating views; real modifier+button
+      path implemented, headless checks drive it via the control socket)
 - [ ] Window decorations (server-side titlebars)
 - [ ] Screenshot via screencopy
 - [ ] Lock via ext-session-lock
@@ -53,8 +57,9 @@ Explicitly out of scope until after that: animations, blur, XWayland.
 
 ## Milestone 2 — shell components
 
-- [ ] Bar as a layer-shell client (workspaces, title, clock, audio, network,
-      battery, tray)
+- [x] Bar as a layer-shell client (`kairo-bar`: workspaces, focused title,
+      clock, battery, network, audio via wpctl; tray not yet; only ever run
+      against the headless backend)
 - [ ] Notification daemon over D-Bus (`org.freedesktop.Notifications`)
 - [ ] Wallpaper management
 - [ ] Screenshot UI (full, region, window)
