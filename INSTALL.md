@@ -18,15 +18,20 @@ The script:
 2. Installs missing runtime packages (wayland, xkbcommon, pixman, cairo, pango,
    pam, rofi, foot, grim, slurp, swaybg, pipewire, wireplumber, brightnessctl,
    wl-clipboard, network-manager-applet).
-3. Builds with `zig build -Doptimize=ReleaseSafe`. The compositor is skipped by
-   default because it is still work in progress; set `KAIRO_BUILD_COMPOSITOR=1`
-   to try building it when wlroots headers are present. A compositor build
-   failure is reported and does not abort the rest of the install.
+3. Fetches a compatible Zig 0.14.x toolchain with `scripts/get-zig.sh` (Arch's
+   `zig` package tracks the newest release and may be too new), then builds with
+   `zig build -Doptimize=ReleaseSafe`. The compositor is skipped by default
+   because it is still work in progress; set `KAIRO_BUILD_COMPOSITOR=1` to try
+   building it when wlroots headers are present. A compositor build failure is
+   reported and does not abort the rest of the install.
 4. Backs up `~/.config/kairo` to `~/.config/kairo/backups/pre-install-<stamp>`.
-5. Installs binaries to `/usr/local/bin`, data to `/usr/local/share/kairo`, and
-   the session file to `/usr/local/share/wayland-sessions/kairo.desktop`.
+5. Installs binaries to `/usr/local/bin` and data to `/usr/local/share/kairo`.
+   The display-manager session file is only installed when a compositor binary
+   was actually built, because there is no usable Kairo session until then.
 6. Writes a default `config.json` **only if none exists**, then generates the
-   Rofi and GTK palettes under `~/.config/kairo/theme/`.
+   Rofi and GTK palettes under `~/.config/kairo/theme/`. An existing config is
+   kept, and its theme is preserved (`kairo theme sync` regenerates the palettes
+   without changing the selected theme).
 
 ## Manual build
 

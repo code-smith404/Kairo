@@ -84,15 +84,22 @@ install_deps() {
 }
 
 build() {
-  command -v zig >/dev/null || fail "zig is required (pacman -S zig)."
-  say "Building Kairo (Zig $(zig version))"
+  # Arch's zig package tracks the newest release; this project needs 0.14.x.
+  # scripts/get-zig.sh fetches a compatible toolchain without touching the system.
+  local zig_bin
+  if zig_bin="$(bash scripts/get-zig.sh 2>/dev/null)" && [ -x "$zig_bin" ]; then
+    :
+  else
+    fail "a Zig 0.14.x toolchain is required. Run scripts/get-zig.sh, or install zig 0.14."
+  fi
+  say "Building Kairo (Zig $("$zig_bin" version))"
   export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-/tmp/kairo-zig-cache}"
-  run zig build -Doptimize=ReleaseSafe
+  run "$zig_bin" build -Doptimize=ReleaseSafe
   # The compositor is work in progress and does not build yet; skip it unless
   # a developer explicitly asks for it.
   if [ "${KAIRO_BUILD_COMPOSITOR:-0}" = "1" ]; then
     say "Compositor (experimental)"
-    if zig build -Dcompositor-bin -Doptimize=ReleaseSafe 2>/tmp/kairo-compositor-build.log; then
+    if "$zig_bin" build -Dcompositor-bin -Doptimize=ReleaseSafe 2>/tmp/kairo-compositor-build.log; then
       say "Compositor built."
     else
       warn "Compositor did not build. See /tmp/kairo-compositor-build.log."
@@ -121,15 +128,22 @@ install_files() {
   run install -m 0644 data/ui/index.html data/ui/app.css data/ui/app.js \
     data/ui/favicon.svg data/ui/logo.svg "$SHARE_DIR/ui/"
   run install -m 0644 data/themes/*.json "$SHARE_DIR/themes/"
-  run install -m 0644 data/session/kairo.desktop "$SESSION_DIR/kairo.desktop"
+  # The compositor cannot host a full session yet, so a display-manager entry
+  # would only offer a login that leaves you on a bare screen. Install it only
+  # when a compositor binary was actually built.
+  if [ -x zig-out/bin/kairo-compositor ]; then
+    run install -m 0644 data/session/kairo.desktop "$SESSION_DIR/kairo.desktop"
+  else
+    warn "Skipping the display-manager session entry (no compositor built)."
+  fi
   run install -m 0644 docs/CONFIGURATION.md "$SHARE_DIR/CONFIGURATION.md" 2>/dev/null || true
 }
 
 seed_config() {
   if [ -f "$CONFIG_DIR/config.json" ]; then
     say "Keeping existing config.json (a backup was made)."
-    say "Regenerating Rofi and GTK palettes from it"
-    run "$BIN_DIR/kairo" theme apply kairo-ink
+    say "Regenerating Rofi and GTK palettes from it, keeping your theme"
+    run "$BIN_DIR/kairo" theme sync
   else
     say "Writing default configuration"
     run mkdir -p "$CONFIG_DIR"
@@ -145,7 +159,9 @@ post_install() {
 
 Kairo is installed.
 
-  Log out, choose "Kairo" in your display manager, and log in.
+  This installs the settings app and CLI. The compositor is not part of a
+  normal install yet, so there is no "Kairo" session to log into.
+
   First run: kairo doctor
   Settings:  kairo settings --open
   Docs:      $SHARE_DIR/CONFIGURATION.md

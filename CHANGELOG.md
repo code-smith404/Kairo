@@ -63,6 +63,13 @@ compositor.
 - Window reordering (`move_next` / `move_prev`) now works instead of being
   ignored; unimplemented binding actions log a warning rather than failing
   silently.
+- `kairo theme sync` regenerates the Rofi and GTK palettes from the current
+  theme instead of forcing a theme change; the installer uses it so your chosen
+  theme survives a reinstall.
+- `scripts/get-zig.sh` fetches a pinned Zig 0.14.x toolchain without touching the
+  system, and verifies the download signature when `minisign` is available.
+- The installer no longer installs a display-manager session entry when no
+  compositor was built, since that session cannot start a desktop yet.
 - `kairo screenshot` and `kairo lock` now say plainly that the feature is not
   available yet and exit non-zero, instead of sending a request the compositor
   rejects. `kairo session --dry-run` no longer lists components that do not

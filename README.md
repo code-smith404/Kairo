@@ -35,7 +35,7 @@ so the default build stays free of system library dependencies. See
 ## Requirements
 
 - Arch Linux (installer) or any Linux with Zig 0.14 for development
-- Zig 0.14.x
+- Zig 0.14.x (the installer fetches one if your `zig` is a different series)
 - Rofi (launcher), optional: foot, grim, slurp, swaybg, wl-clipboard
 
 ## Build

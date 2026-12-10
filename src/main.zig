@@ -32,7 +32,7 @@ const Help =
     \\  session              Start the Kairo desktop session
     \\  doctor [--json]      Check the installation and environment
     \\  config <action>      path | show | defaults | validate | edit
-    \\  theme <action>       list | apply <name> | export rofi|gtk [path]
+    \\  theme <action>       list | apply <name> | sync | export rofi|gtk [path]
     \\  settings             Open the graphical settings manager
     \\  launcher             Start Rofi with the current Kairo theme
     \\  screenshot           Not available yet (needs compositor screencopy)
@@ -345,6 +345,15 @@ fn cmdTheme(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
         const artifacts = try writeThemeArtifacts(a, &paths, cfg);
         try out().print("theme set to {s}\n", .{theme.label});
         if (result.backup_path) |backup| try out().print("previous config backed up to {s}\n", .{backup});
+        try out().print("rofi: {s}\ngtk:  {s}\n", .{ artifacts.rofi, artifacts.gtk });
+        return 0;
+    }
+    if (std.mem.eql(u8, action, "sync")) {
+        // Regenerate the Rofi and GTK palettes from the configuration as it is,
+        // without changing which theme is selected.
+        const cfg = kairo.config.loadFile(a, try paths.configFile(a)) catch kairo.config.Config{};
+        const artifacts = try writeThemeArtifacts(a, &paths, cfg);
+        try out().print("theme synced ({s})\n", .{cfg.appearance.theme});
         try out().print("rofi: {s}\ngtk:  {s}\n", .{ artifacts.rofi, artifacts.gtk });
         return 0;
     }
