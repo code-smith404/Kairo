@@ -1,0 +1,21 @@
+.{
+    .name = .kairo,
+    .version = "0.1.0",
+    .fingerprint = 0x2c58b6350e40db2e,
+    .minimum_zig_version = "0.14.0",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "data",
+        "scripts",
+        "docs",
+        "README.md",
+        "INSTALL.md",
+        "CHANGELOG.md",
+        "ROADMAP.md",
+        "CONTRIBUTING.md",
+        "LICENSE",
+    },
+}
