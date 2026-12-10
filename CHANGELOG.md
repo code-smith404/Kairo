@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to Kairo. Format follows Keep a Changelog; versions use
+Semantic Versioning. Nothing is listed as working unless it has been run.
+
+## [0.1.0] — 2026-12-10
+
+First foundation release. This is **not** yet a bootable desktop: there is no
+compositor.
+
+### Added
+
+- Zig 0.14 build with `kairo` CLI and `kairo` library module.
+- Configuration engine: typed defaults, JSON parse/serialise, validation with
+  per-key messages, atomic writes, timestamped backups (5 retained), and
+  preservation of unknown top-level sections.
+- Tiling layouts: tile, monocle, dwindle, grid, deck, fair, scroller. Exact
+  partitioning and pairwise non-overlap covered by tests.
+- Workspaces: bitmask tags, view, toggle-view, move-window, sequential cycling.
+- Keybindings: Super/Ctrl/Alt/Shift aliases, keysym or `code:N`, action table
+  with compatibility aliases, duplicate-chord detection.
+- Window rules with `*`/`?` globs on `app_id` and `title`; last match wins.
+- Themes: `kairo-ink`, `kairo-ember`, `kairo-paper`, plus JSON themes in
+  `data/themes`. Generates Rofi `.rasi` and GTK CSS palettes.
+- Settings service: loopback HTTP, host allowlist, CSP, JSON API for read,
+  save, theme, reset, export and compositor reload.
+- Settings UI: appearance with live preview, bar, layout, shortcut recorder,
+  notifications, raw JSON editor, about.
+- CLI: `session --dry-run`, `doctor [--json]`, `config path|show|defaults|
+  validate|edit`, `theme list|apply|export|palette`, `launcher`,
+  `settings`, `ctl`, `ipc-serve`, `screenshot`, `lock`, `info`.
+- IPC: line-delimited JSON over a Unix socket, `--once` mode for tests.
+- Installer: Arch package detection, ReleaseSafe build, config backup, session
+  registration, uninstall, `PREFIX` override, `--dry-run`.
+- Documentation: README, INSTALL, configuration reference, architecture,
+  troubleshooting, roadmap, contributing.
+
+### Verified
+
+- `zig build` and `zig build test` (16 tests) pass.
+- `kairo config validate`, `theme list`, `theme apply`, `theme export`,
+  `doctor`, and `ctl` against a live `ipc-serve` socket were executed.
+- Settings API returned `200` for valid saves, `422` for invalid config,
+  `403` for a foreign `Host`, `404` for a missing asset.
+
+### Not verified
+
+- Browser rendering of the settings UI (no browser in the build environment);
+  JavaScript syntax and HTTP delivery were checked instead.
+- Installer execution on Arch Linux.
+- Compositor: headless wlroots compositor — backend, renderer, wl_shm,
+  xdg-shell toplevels, keyboard focus and bindings, tiling via `kairo.layout`,
+  per-workspace views, and the control socket on the Wayland event loop.
+  Opt-in build: `-Dcompositor-bin`. Verified by `scripts/smoke-test.sh` (17/17).
+- `shim.c`: C accessors for the Wlroots anonymous unions that translate-c
+  flattens, so the Zig side can read `xdg_surface.toplevel` and the device union.
+- Not implemented: bar, notification daemon, pointer input, layer-shell,
+  XWayland, and a DRM/KMS-tested session.
+
+### Fixed during development
+
+- Settings service rejected the preview proxy's `Host` header; added an
+  explicit `KAIRO_ALLOWED_HOSTS` allowlist instead of weakening the check.
+- `kairo theme export rofi` demanded a path it documented as optional.
+- Runtime-directory `chmod` could panic on an invalid descriptor; replaced with
+  a best-effort `fchmodat`.
+- Memory leak in `kairo ipc-serve` (unreleased socket path).

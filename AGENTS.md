@@ -1,0 +1,33 @@
+# Kairo — working notes
+
+## What this is
+A lightweight Wayland desktop environment for Arch Linux. Core language: Zig 0.14.x.
+Upstream repo: `code-smith404/kairo` (main was an empty README; `rust-rewrite` held an
+early Rust prototype whose layout/tag/input semantics informed `src/wm/`).
+
+## Layout
+- `src/core/` — config, theme generation, IPC protocol, paths, logging, utilities.
+- `src/wm/` — pure desktop logic (layout, tags, keybindings, rules). Unit-tested.
+- `src/settings/` — local settings server + UI in `data/ui/`.
+- `src/compositor/` — wlroots compositor. Builds only with `-Dcompositor-bin`
+  (not in the default build) and needs generated protocol headers
+  (`scripts/gen-protocols.sh`) plus wlroots 0.15+ headers. `scripts/smoke-test.sh`
+  is the headless verification (17 checks: globals, IPC, tiling, monocle,
+  workspaces, clean shutdown). Anonymous C unions are reached through
+  `shim.c`, not translate-c.
+- `data/` — default config, themes, UI, rofi theme, session file, systemd units.
+- `scripts/` — installer, uninstaller, upgrade, preview helper.
+
+## Commands
+- `zig build` — builds the `kairo` CLI (no system deps).
+- `zig build test` — unit tests.
+- `zig build -Dcompositor-bin` — compositor; needs wlroots headers and generated
+  protocol headers (`scripts/gen-protocols.sh`). Currently built against wlroots
+  0.15 in this container; verified headless by `scripts/smoke-test.sh`.
+- `bash scripts/preview.sh` — build and serve settings UI on `$PORT`.
+- `zig fmt src build.zig` before committing.
+
+## Rules
+- Compositor code cannot run in this workspace (no Wayland session). Never claim it was run.
+- Settings/config/theme/CLI code must keep `zig build test` green.
+- Never overwrite user config without a timestamped backup; use `core/config.zig` save path.
