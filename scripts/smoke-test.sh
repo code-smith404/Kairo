@@ -40,7 +40,7 @@ step() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 step "Preparing"
 bash scripts/gen-protocols.sh "$PROTO" >/dev/null 2>&1 || true
 mkdir -p "$RUNTIME" && chmod 700 "$RUNTIME"
-zig build -Dcompositor-bin --prefix "$BUILD" || { echo "build failed"; exit 1; }
+zig build -Dcompositor-bin -Dbar-bin --prefix "$BUILD" || { echo "build failed"; exit 1; }
 wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-client-protocol.h"
 wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-protocol.c"
 zig cc -o "$WORK/client" src/compositor/test-client.c "$PROTO/xdg-shell-protocol.c" \
@@ -136,23 +136,43 @@ check "switch to workspace 3" "workspace switched" "$("$BUILD/bin/kairo" ctl wor
 check "active workspace" "workspace 3" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | cut -d, -f1)"
 
 step "Layer shell"
-"$WORK/layer-client" bottom 40 6 >"$WORK/layer-bottom.log" 2>&1 &
+"$WORK/layer-client" bottom 40 12 >"$WORK/layer-bottom.log" 2>&1 &
 sleep 1.2
 BAR=$(grep -o 'layer configure [0-9]*x[0-9]*' "$WORK/layer-bottom.log" | tail -1 | sed 's/.* //')
 check "bottom bar configured" "1280x40" "$BAR"
 check "bottom bar mapped" "yes" "$(grep -q 'layer surface mapped' "$WORK/comp.log" && echo yes || echo no)"
 
 step "Exclusive zone reserves tiling space"
-"$WORK/client" three 5 >"$WORK/c3.log" 2>&1 &
+"$WORK/client" three 8 >"$WORK/c3.log" 2>&1 &
 sleep 1.2
 THREE=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c3.log" | tail -1 | sed 's/.* //')
 check "window above bottom bar" "1264x664" "$THREE"
-"$WORK/layer-client" top 30 4 >"$WORK/layer-top.log" 2>&1 &
+"$WORK/layer-client" top 26 10 >"$WORK/layer-top.log" 2>&1 &
 sleep 1.2
 TOP=$(grep -o 'layer configure [0-9]*x[0-9]*' "$WORK/layer-top.log" | tail -1 | sed 's/.* //')
 check "top bar configured" "1280x40" "$TOP"
 THREE=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c3.log" | tail -1 | sed 's/.* //')
-check "window between two bars" "1264x634" "$THREE"
+check "window between two bars" "1264x638" "$THREE"
+
+step "Bar (separate-process layer-shell client)"
+KAIRO_SOCKET="$SOCK" "$BUILD/bin/kairo-bar" >"$WORK/bar.log" 2>&1 &
+BAR_PID=$!
+for _ in $(seq 1 30); do
+  grep -q "kairo-bar: mapped" "$WORK/bar.log" 2>/dev/null && break
+  sleep 0.1
+done
+check "bar mapped at output width" "kairo-bar: mapped 1280x30" "$(grep -o 'kairo-bar: mapped [0-9x]*' "$WORK/bar.log" | head -1)"
+for _ in $(seq 1 20); do
+  grep -q "title=three" "$WORK/bar.log" 2>/dev/null && break
+  sleep 0.2
+done
+check "bar reports workspace and title" "ws=3/9 title=three" "$(grep -o 'ws=[0-9/]* title=[^ ]*' "$WORK/bar.log" | tail -1)"
+sleep 1.5
+THREE=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c3.log" | tail -1 | sed 's/.* //')
+check "window shrinks for the real bar" "1264x634" "$THREE"
+kill -9 "$BAR_PID" 2>/dev/null
+sleep 0.5
+check "compositor survives bar crash" "pong" "$("$BUILD/bin/kairo" ctl ping --socket "$SOCK")"
 
 step "Shutdown"
 "$BUILD/bin/kairo" ctl quit --socket "$SOCK" >/dev/null 2>&1

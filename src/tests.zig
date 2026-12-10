@@ -2,6 +2,13 @@ const std = @import("std");
 const kairo = @import("kairo");
 const testing = std.testing;
 
+// The bar's drawing and state logic is ordinary unit-testable code.
+comptime {
+    _ = @import("bar/font.zig");
+    _ = @import("bar/canvas.zig");
+    _ = @import("bar/state.zig");
+}
+
 fn testArena() std.heap.ArenaAllocator {
     return std.heap.ArenaAllocator.init(testing.allocator);
 }

@@ -546,6 +546,17 @@ fn appIdOf(view: ?*View) []const u8 {
     return std.mem.span(id);
 }
 
+/// Focused window title for the bar; falls back to the app id when the
+/// client has not set one.
+fn titleOf(view: ?*View) []const u8 {
+    const v = view orelse return "-";
+    if (kairo_xdg_title(v.xdg)) |title| {
+        const spanned = std.mem.span(title);
+        if (spanned.len > 0) return spanned;
+    }
+    return appIdOf(view);
+}
+
 // ---------- layer-shell surfaces ----------
 
 fn onLayerMap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
@@ -956,12 +967,13 @@ fn onIpcReadable(fd: c_int, mask: u32, data: ?*anyopaque) callconv(.c) i32 {
         ipc_ctx.server.clickPointer();
         message = "clicked";
     } else if (std.mem.eql(u8, req.cmd, "state")) {
-        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}", .{
+        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}, title {s}", .{
             ipc_ctx.server.workspace + 1,
             ipc_ctx.server.layout.kind.name(),
             ipc_ctx.server.views.items.len,
             ipc_ctx.server.appId(ipc_ctx.server.focused),
             ipc_ctx.server.appId(ipc_ctx.server.pointer_view),
+            titleOf(ipc_ctx.server.focused),
         }) catch "state";
         message = out;
     } else if (std.mem.eql(u8, req.cmd, "quit")) {

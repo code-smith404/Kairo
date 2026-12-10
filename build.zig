@@ -28,6 +28,7 @@ pub fn build(b: *std.Build) void {
 
     const compositor_step = b.step("compositor", "Build kairo-compositor (wlroots)");
     const build_compositor = b.option(bool, "compositor-bin", "Include kairo-compositor in the default build") orelse false;
+    const protocols = b.option([]const u8, "protocol-headers", "Directory with generated Wayland protocol headers") orelse "/tmp/kairo-protocols";
     if (build_compositor) {
         const comp = b.addExecutable(.{
             .name = "kairo-compositor",
@@ -43,7 +44,6 @@ pub fn build(b: *std.Build) void {
         comp.root_module.linkSystemLibrary("xkbcommon", .{});
         comp.root_module.linkSystemLibrary("pixman-1", .{});
         comp.linkLibC();
-        const protocols = b.option([]const u8, "protocol-headers", "Directory with generated Wayland protocol headers") orelse "/tmp/kairo-protocols";
         comp.root_module.addSystemIncludePath(.{ .cwd_relative = protocols });
         comp.addCSourceFile(.{
             .file = b.path("src/compositor/shim.c"),
@@ -52,6 +52,37 @@ pub fn build(b: *std.Build) void {
         comp.addIncludePath(b.path("src/compositor"));
         b.installArtifact(comp);
         compositor_step.dependOn(&comp.step);
+    }
+
+    // kairo-bar is a pure Wayland client: no wlroots, but it needs the
+    // generated client protocol headers (scripts/gen-protocols.sh) and
+    // wayland-client. Opt-in like the compositor to keep `zig build`
+    // dependency-free.
+    const build_bar = b.option(bool, "bar-bin", "Include kairo-bar in the build") orelse false;
+    const bar_step = b.step("bar", "Build kairo-bar (Wayland client)");
+    if (build_bar) {
+        const bar = b.addExecutable(.{
+            .name = "kairo-bar",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/bar/main.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "kairo", .module = core }},
+            }),
+        });
+        bar.root_module.linkSystemLibrary("wayland-client", .{});
+        bar.linkLibC();
+        bar.root_module.addSystemIncludePath(.{ .cwd_relative = protocols });
+        bar.addCSourceFiles(.{
+            .root = .{ .cwd_relative = protocols },
+            .files = &.{
+                "xdg-shell-protocol.c",
+                "wlr-layer-shell-unstable-v1-protocol.c",
+            },
+            .flags = &.{"-std=c11"},
+        });
+        b.installArtifact(bar);
+        bar_step.dependOn(&bar.step);
     }
 
     const tests = b.addTest(.{
