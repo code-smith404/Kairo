@@ -74,10 +74,8 @@ fn run(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
     if (std.mem.eql(u8, cmd, "ctl")) return cmdCtl(alloc, rest);
     if (std.mem.eql(u8, cmd, "ipc-serve")) return cmdIpcServe(alloc, rest);
     if (std.mem.eql(u8, cmd, "settings")) return cmdSettings(alloc, rest);
-    if (std.mem.eql(u8, cmd, "screenshot")) return cmdNotAvailable("screenshot",
-        "the compositor does not implement wlr-screencopy yet");
-    if (std.mem.eql(u8, cmd, "lock")) return cmdNotAvailable("lock",
-        "the compositor does not implement the session-lock protocol yet");
+    if (std.mem.eql(u8, cmd, "screenshot")) return cmdNotAvailable("screenshot", "the compositor does not implement wlr-screencopy yet");
+    if (std.mem.eql(u8, cmd, "lock")) return cmdNotAvailable("lock", "the compositor does not implement the session-lock protocol yet");
 
     std.io.getStdErr().writer().print("kairo: unknown command '{s}'\n\n{s}\n", .{ cmd, Help }) catch {};
     return 2;

@@ -5,6 +5,7 @@ set -euo pipefail
 OUT="${1:-/tmp/kairo-protocols}"
 mkdir -p "$OUT"
 WP="${WAYLAND_PROTOCOLS_DIR:-/usr/share/wayland-protocols}"
+WLRP="${WLR_PROTOCOLS_DIR:-/usr/share/wlr-protocols}"
 
 gen() {
   local xml="$1" name="$2"
@@ -23,4 +24,5 @@ gen "$WP/unstable/relative-pointer/relative-pointer-unstable-v1.xml" relative-po
 gen "$WP/unstable/xdg-output/xdg-output-unstable-v1.xml" xdg-output-unstable-v1-protocol.h
 gen "$WP/stable/presentation-time/presentation-time.xml" presentation-time-protocol.h
 gen "$WP/stable/viewporter/viewporter.xml" viewporter-protocol.h
+gen "$WLRP/unstable/wlr-layer-shell-unstable-v1.xml" wlr-layer-shell-unstable-v1-protocol.h
 echo "headers in $OUT"

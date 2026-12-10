@@ -1,14 +1,9 @@
 //! kairo-compositor — a small wlroots compositor.
 //!
 //! Scope of this milestone: backend + renderer, outputs, xdg-shell toplevels,
-//! keyboard focus, tiling driven by `kairo.layout`, per-workspace views, and a
-//! control socket on the Wayland event loop.
-//!
-//! STATUS: work in progress. This file does not compile yet (wlroots 0.15
-//! anonymous unions in wlr_xdg_surface / wlr_input_device are not reachable
-//! through translate-c). It is excluded from the default build and from
-//! `zig build test`; enabling `-Dcompositor-bin` will fail until that FFI is
-//! finished. Do not treat the compositor as available.
+//! keyboard focus, tiling driven by `kairo.layout`, per-workspace views, a
+//! control socket on the Wayland event loop, and layer-shell surfaces with
+//! exclusive zones (what the bar needs).
 
 const std = @import("std");
 const kairo = @import("kairo");
@@ -25,6 +20,7 @@ const c = @cImport({
     @cInclude("wlr/types/wlr_output.h");
     @cInclude("wlr/types/wlr_output_layout.h");
     @cInclude("wlr/types/wlr_xdg_shell.h");
+    @cInclude("wlr/types/wlr_layer_shell_v1.h");
     @cInclude("wlr/types/wlr_seat.h");
     @cInclude("wlr/types/wlr_keyboard.h");
     @cInclude("wlr/types/wlr_input_device.h");
@@ -54,6 +50,7 @@ const Ctx = struct {
     listener: c.wl_listener = undefined,
     server: *Server = undefined,
     view: ?*View = null,
+    layer: ?*LayerSurface = null,
     output: ?*c.wlr_output = null,
     keyboard: ?*c.wlr_keyboard = null,
     device: ?*c.wlr_input_device = null,
@@ -82,6 +79,22 @@ const View = struct {
     destroy_ctx: ?*Ctx = null,
 };
 
+/// A wlr-layer-shell surface (bar, notifications, ...). Geometry is decided by
+/// the compositor from anchors, margins and desired size; exclusive zones of
+/// mapped surfaces shrink the area left for tiling.
+const LayerSurface = struct {
+    ls: *c.wlr_layer_surface_v1,
+    server: *Server = undefined,
+    x: i32 = 0,
+    y: i32 = 0,
+    w: i32 = 0,
+    h: i32 = 0,
+    mapped: bool = false,
+    map_ctx: ?*Ctx = null,
+    unmap_ctx: ?*Ctx = null,
+    destroy_ctx: ?*Ctx = null,
+};
+
 const Server = struct {
     alloc: std.mem.Allocator,
     display: *c.wl_display = undefined,
@@ -90,6 +103,7 @@ const Server = struct {
     allocator: *c.wlr_allocator = undefined,
     compositor: *c.wlr_compositor = undefined,
     xdg_shell: *c.wlr_xdg_shell = undefined,
+    layer_shell: *c.wlr_layer_shell_v1 = undefined,
     seat: *c.wlr_seat = undefined,
     output_layout: *c.wlr_output_layout = undefined,
     cursor: *c.wlr_cursor = undefined,
@@ -100,6 +114,11 @@ const Server = struct {
     has_pointer: bool = false,
 
     views: std.ArrayList(*View),
+    layers: std.ArrayList(*LayerSurface),
+    /// Area left for tiling after mapped layer surfaces reserved their
+    /// exclusive zones. Recomputed by arrangeLayers; equals the output box
+    /// when no layer surface is mapped.
+    usable: kairo.layout.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
     /// Allocates listener contexts that live until shutdown.
     lifetimes: std.heap.ArenaAllocator,
     focused: ?*View = null,
@@ -109,6 +128,7 @@ const Server = struct {
     config: kairo.config.Config = .{},
     running: bool = false,
     outputs: usize = 0,
+    first_output: ?*c.wlr_output = null,
 
     fn arrange(self: *Server) void {
         var bx: c_int = 0;
@@ -117,13 +137,18 @@ const Server = struct {
         var bh: c_int = 0;
         if (!kairo_output_layout_box(self.output_layout, &bx, &by, &bw, &bh)) return;
         if (bw <= 0 or bh <= 0) return;
-        const area = kairo.layout.Rect{ .x = bx, .y = by, .w = bw, .h = bh };
+
+        // Layer surfaces (bar etc.) configure themselves and claim exclusive
+        // zones; what is left over is the tiling area.
+        self.arrangeLayers(bx, by, bw, bh);
+        const area = self.usable;
+        if (area.w <= 0 or area.h <= 0) return;
 
         var count: usize = 0;
         for (self.views.items) |view| {
             if (view.mapped and view.workspace == self.workspace) count += 1;
         }
-        std.log.debug("arrange: workspace {d}, {d} tiled view(s) in {d}x{d}", .{ self.workspace, count, bw, bh });
+        std.log.debug("arrange: workspace {d}, {d} tiled view(s) in {d}x{d}", .{ self.workspace, count, area.w, area.h });
         if (count == 0) return;
 
         const rects = kairo.layout.compute(self.alloc, self.layout, count, area, self.gaps) catch return;
@@ -140,6 +165,69 @@ const Server = struct {
             view.h = rect.h;
             _ = c.wlr_xdg_toplevel_set_size(view.xdg, @intCast(rect.w), @intCast(rect.h));
         }
+    }
+
+    /// Positions and sizes every known layer surface and recomputes the
+    /// exclusive-zone reservations of mapped ones into `usable`.
+    fn arrangeLayers(self: *Server, bx: i32, by: i32, bw: i32, bh: i32) void {
+        const top_anchor: u32 = c.ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+        const bottom_anchor: u32 = c.ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+        const left_anchor: u32 = c.ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+        const right_anchor: u32 = c.ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+
+        var reserve_top: i32 = 0;
+        var reserve_bottom: i32 = 0;
+        var reserve_left: i32 = 0;
+        var reserve_right: i32 = 0;
+
+        for (self.layers.items) |surf| {
+            const ls = surf.ls;
+            const state = ls.*.current;
+            const anchor = state.anchor;
+            const margin_top: i32 = @intCast(state.margin.top);
+            const margin_bottom: i32 = @intCast(state.margin.bottom);
+            const margin_left: i32 = @intCast(state.margin.left);
+            const margin_right: i32 = @intCast(state.margin.right);
+            const spans_x = anchor & left_anchor != 0 and anchor & right_anchor != 0;
+            const spans_y = anchor & top_anchor != 0 and anchor & bottom_anchor != 0;
+
+            var w: i32 = @intCast(state.desired_width);
+            if (spans_x) w = bw - margin_left - margin_right;
+            if (w <= 0) w = bw;
+            var h: i32 = @intCast(state.desired_height);
+            if (spans_y) h = bh - margin_top - margin_bottom;
+            if (h <= 0) h = 1;
+
+            var x: i32 = bx + @divTrunc(bw - w, 2);
+            if (anchor & left_anchor != 0 and !spans_x) x = bx + margin_left;
+            if (anchor & right_anchor != 0 and !spans_x) x = bx + bw - w - margin_right;
+            var y: i32 = by + @divTrunc(bh - h, 2);
+            if (anchor & top_anchor != 0 and !spans_y) y = by + margin_top;
+            if (anchor & bottom_anchor != 0 and !spans_y) y = by + bh - h - margin_bottom;
+
+            surf.x = x;
+            surf.y = y;
+            surf.w = w;
+            surf.h = h;
+            _ = c.wlr_layer_surface_v1_configure(ls, @intCast(w), @intCast(h));
+
+            // Exclusive zones reserve space once the surface is actually up;
+            // a surface anchored to both opposite edges reserves nothing.
+            if (surf.mapped and state.exclusive_zone > 0) {
+                const zone: i32 = state.exclusive_zone;
+                if (anchor & top_anchor != 0 and !spans_y) reserve_top = @max(reserve_top, zone + margin_top);
+                if (anchor & bottom_anchor != 0 and !spans_y) reserve_bottom = @max(reserve_bottom, zone + margin_bottom);
+                if (anchor & left_anchor != 0 and !spans_x) reserve_left = @max(reserve_left, zone + margin_left);
+                if (anchor & right_anchor != 0 and !spans_x) reserve_right = @max(reserve_right, zone + margin_right);
+            }
+        }
+
+        self.usable = .{
+            .x = bx + reserve_left,
+            .y = by + reserve_top,
+            .w = bw - reserve_left - reserve_right,
+            .h = bh - reserve_top - reserve_bottom,
+        };
     }
 
     fn focus(self: *Server, view: ?*View) void {
@@ -281,6 +369,7 @@ fn onNewOutput(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void
     attach(frame, &output.*.events.frame, onOutputFrame);
 
     _ = c.wlr_xcursor_manager_load(server.cursor_mgr, output.*.scale);
+    if (server.first_output == null) server.first_output = output;
     server.outputs += 1;
     std.log.info("output {d}x{d}", .{ output.*.width, output.*.height });
 }
@@ -343,6 +432,21 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
             .offset_y = view.y,
         };
         c.wlr_xdg_surface_for_each_surface(view.xdg, paintSurface, &ctx);
+    }
+
+    // Layer surfaces draw above tiled windows. Layers of the same output are
+    // painted in creation order; background-layer surfaces under windows are
+    // not supported yet (nothing uses them).
+    for (server.layers.items) |surf| {
+        if (!surf.mapped) continue;
+        var ctx = RenderCtx{
+            .renderer = server.renderer,
+            .width = width,
+            .height = height,
+            .offset_x = surf.x,
+            .offset_y = surf.y,
+        };
+        c.wlr_layer_surface_v1_for_each_surface(surf.ls, paintSurface, &ctx);
     }
 
     c.wlr_renderer_end(server.renderer);
@@ -440,6 +544,86 @@ fn appIdOf(view: ?*View) []const u8 {
     const v = view orelse return "none";
     const id = kairo_xdg_app_id(v.xdg) orelse return "unknown";
     return std.mem.span(id);
+}
+
+// ---------- layer-shell surfaces ----------
+
+fn onLayerMap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    _ = data;
+    const ctx = fromListener(listener);
+    const surf = ctx.layer orelse return;
+    const server = ctx.server;
+    surf.mapped = true;
+    std.log.info("layer surface mapped ({s})", .{surf.ls.*.namespace});
+    // Its exclusive zone now changes the area left for tiling.
+    server.arrange();
+}
+
+fn onLayerUnmap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    _ = data;
+    const ctx = fromListener(listener);
+    const surf = ctx.layer orelse return;
+    surf.mapped = false;
+    ctx.server.arrange();
+}
+
+fn onLayerDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    _ = data;
+    const ctx = fromListener(listener);
+    const surf = ctx.layer orelse return;
+    const server = ctx.server;
+    surf.mapped = false;
+    for (server.layers.items, 0..) |candidate, i| {
+        if (candidate == surf) {
+            _ = server.layers.orderedRemove(i);
+            break;
+        }
+    }
+    server.alloc.destroy(surf);
+    server.arrange();
+}
+
+fn onNewLayerSurface(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    const ls: *c.wlr_layer_surface_v1 = @ptrCast(@alignCast(data.?));
+    const server = fromListener(listener).server;
+
+    // The protocol allows a client not to pick an output; the surface belongs
+    // to whatever output arrived first.
+    if (ls.*.output == null) ls.*.output = server.first_output;
+
+    const surf = server.alloc.create(LayerSurface) catch return;
+    surf.* = .{ .ls = ls, .server = server };
+    server.layers.append(surf) catch {
+        server.alloc.destroy(surf);
+        return;
+    };
+    ls.*.data = server;
+
+    const map_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+    map_ctx.* = .{ .server = server, .layer = surf };
+    surf.map_ctx = map_ctx;
+    attach(map_ctx, &ls.*.events.map, onLayerMap);
+
+    const unmap_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+    unmap_ctx.* = .{ .server = server, .layer = surf };
+    surf.unmap_ctx = unmap_ctx;
+    attach(unmap_ctx, &ls.*.events.unmap, onLayerUnmap);
+
+    const destroy_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+    destroy_ctx.* = .{ .server = server, .layer = surf };
+    surf.destroy_ctx = destroy_ctx;
+    attach(destroy_ctx, &ls.*.events.destroy, onLayerDestroy);
+
+    // Size and position the surface now so the client can map; re-run when it
+    // maps (exclusive zone) or the layout changes.
+    var bx: c_int = 0;
+    var by: c_int = 0;
+    var bw: c_int = 0;
+    var bh: c_int = 0;
+    if (kairo_output_layout_box(server.output_layout, &bx, &by, &bw, &bh)) {
+        server.arrangeLayers(bx, by, bw, bh);
+    }
+    std.log.info("new layer surface ({s})", .{ls.*.namespace});
 }
 
 // ---------- pointer ----------
@@ -890,11 +1074,13 @@ pub fn main() !void {
     var server = Server{
         .alloc = alloc,
         .views = std.ArrayList(*View).init(alloc),
+        .layers = std.ArrayList(*LayerSurface).init(alloc),
         .lifetimes = std.heap.ArenaAllocator.init(alloc),
         .config = config,
         .running = true,
     };
     defer server.views.deinit();
+    defer server.layers.deinit();
     server.layout.kind = kairo.layout.Kind.parse(config.layout.default) orelse .tile;
     server.gaps = .{ .inner = config.layout.gaps_inner, .outer = config.layout.gaps_outer };
 
@@ -921,6 +1107,7 @@ pub fn main() !void {
 
     server.output_layout = c.wlr_output_layout_create();
     server.xdg_shell = c.wlr_xdg_shell_create(server.display);
+    server.layer_shell = c.wlr_layer_shell_v1_create(server.display) orelse return error.LayerShellFailed;
     server.seat = c.wlr_seat_create(server.display, "seat0");
 
     server.cursor = c.wlr_cursor_create() orelse return error.CursorFailed;
@@ -949,6 +1136,10 @@ pub fn main() !void {
     const new_xdg = arena.allocator().create(Ctx) catch return error.OutOfMemory;
     new_xdg.* = .{ .server = &server };
     attach(new_xdg, &server.xdg_shell.*.events.new_surface, onNewXdgSurface);
+
+    const new_layer = arena.allocator().create(Ctx) catch return error.OutOfMemory;
+    new_layer.* = .{ .server = &server };
+    attach(new_layer, &server.layer_shell.*.events.new_surface, onNewLayerSurface);
 
     const new_input = arena.allocator().create(Ctx) catch return error.OutOfMemory;
     new_input.* = .{ .server = &server };

@@ -45,6 +45,13 @@ wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-
 wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-protocol.c"
 zig cc -o "$WORK/client" src/compositor/test-client.c "$PROTO/xdg-shell-protocol.c" \
   -I"$PROTO" $(pkg-config --cflags --libs wayland-client) || { echo "test client build failed"; exit 1; }
+wayland-scanner client-header /usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml \
+  "$PROTO/wlr-layer-shell-unstable-v1-client-protocol.h"
+wayland-scanner private-code /usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml \
+  "$PROTO/wlr-layer-shell-unstable-v1-protocol.c"
+zig cc -o "$WORK/layer-client" src/compositor/layer-client.c \
+  "$PROTO/wlr-layer-shell-unstable-v1-protocol.c" "$PROTO/xdg-shell-protocol.c" \
+  -I"$PROTO" $(pkg-config --cflags --libs wayland-client) || { echo "layer client build failed"; exit 1; }
 
 export XDG_RUNTIME_DIR="$RUNTIME"
 export KAIRO_SOCKET="$SOCK"
@@ -68,7 +75,7 @@ check "wayland display created" "yes" "$([ -n "$DISPLAY_NAME" ] && echo yes || e
 
 step "Protocol advertisement"
 GLOBALS=$(wayland-info 2>/dev/null)
-for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output; do
+for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output zwlr_layer_shell_v1; do
   check "advertises $iface" "yes" "$(echo "$GLOBALS" | grep -q "'$iface'" && echo yes || echo no)"
 done
 
@@ -127,6 +134,25 @@ sleep 0.4
 step "Workspace switching"
 check "switch to workspace 3" "workspace switched" "$("$BUILD/bin/kairo" ctl workspace 3 --socket "$SOCK")"
 check "active workspace" "workspace 3" "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | cut -d, -f1)"
+
+step "Layer shell"
+"$WORK/layer-client" bottom 40 6 >"$WORK/layer-bottom.log" 2>&1 &
+sleep 1.2
+BAR=$(grep -o 'layer configure [0-9]*x[0-9]*' "$WORK/layer-bottom.log" | tail -1 | sed 's/.* //')
+check "bottom bar configured" "1280x40" "$BAR"
+check "bottom bar mapped" "yes" "$(grep -q 'layer surface mapped' "$WORK/comp.log" && echo yes || echo no)"
+
+step "Exclusive zone reserves tiling space"
+"$WORK/client" three 5 >"$WORK/c3.log" 2>&1 &
+sleep 1.2
+THREE=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c3.log" | tail -1 | sed 's/.* //')
+check "window above bottom bar" "1264x664" "$THREE"
+"$WORK/layer-client" top 30 4 >"$WORK/layer-top.log" 2>&1 &
+sleep 1.2
+TOP=$(grep -o 'layer configure [0-9]*x[0-9]*' "$WORK/layer-top.log" | tail -1 | sed 's/.* //')
+check "top bar configured" "1280x40" "$TOP"
+THREE=$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c3.log" | tail -1 | sed 's/.* //')
+check "window between two bars" "1264x634" "$THREE"
 
 step "Shutdown"
 "$BUILD/bin/kairo" ctl quit --socket "$SOCK" >/dev/null 2>&1
