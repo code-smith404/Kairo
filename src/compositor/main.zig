@@ -73,10 +73,27 @@ const View = struct {
     w: i32 = 0,
     h: i32 = 0,
     mapped: bool = false,
+    /// Floating views keep their own geometry and sit above tiled ones.
+    floating: bool = false,
+    fullscreen: bool = false,
     server: *Server = undefined,
     map_ctx: ?*Ctx = null,
     unmap_ctx: ?*Ctx = null,
     destroy_ctx: ?*Ctx = null,
+};
+
+/// An active pointer move/resize grab on a floating view.
+const GrabMode = enum { move, resize };
+
+const Grab = struct {
+    mode: GrabMode,
+    view: *View,
+    start_x: f64,
+    start_y: f64,
+    orig_x: i32,
+    orig_y: i32,
+    orig_w: i32,
+    orig_h: i32,
 };
 
 /// A wlr-layer-shell surface (bar, notifications, ...). Geometry is decided by
@@ -129,6 +146,10 @@ const Server = struct {
     running: bool = false,
     outputs: usize = 0,
     first_output: ?*c.wlr_output = null,
+    grab: ?Grab = null,
+    keyboards: std.ArrayList(*c.wlr_keyboard),
+    /// Set by the control socket to drive grab paths without a keyboard.
+    synthetic_mods: bool = false,
 
     fn arrange(self: *Server) void {
         var bx: c_int = 0;
@@ -144,27 +165,106 @@ const Server = struct {
         const area = self.usable;
         if (area.w <= 0 or area.h <= 0) return;
 
+        // Fullscreen views take the whole output and are tiled around nothing.
+        for (self.views.items) |view| {
+            if (!view.mapped or view.workspace != self.workspace or !view.fullscreen) continue;
+            view.x = bx;
+            view.y = by;
+            view.w = bw;
+            view.h = bh;
+            _ = c.wlr_xdg_toplevel_set_size(view.xdg, @intCast(bw), @intCast(bh));
+        }
+
         var count: usize = 0;
         for (self.views.items) |view| {
-            if (view.mapped and view.workspace == self.workspace) count += 1;
+            if (view.mapped and view.workspace == self.workspace and !view.floating and !view.fullscreen) count += 1;
         }
         std.log.debug("arrange: workspace {d}, {d} tiled view(s) in {d}x{d}", .{ self.workspace, count, area.w, area.h });
-        if (count == 0) return;
+        if (count > 0) {
+            const rects = kairo.layout.compute(self.alloc, self.layout, count, area, self.gaps) catch return;
+            defer self.alloc.free(rects);
 
-        const rects = kairo.layout.compute(self.alloc, self.layout, count, area, self.gaps) catch return;
-        defer self.alloc.free(rects);
-
-        var i: usize = 0;
-        for (self.views.items) |view| {
-            if (!view.mapped or view.workspace != self.workspace) continue;
-            const rect = rects[i];
-            i += 1;
-            view.x = rect.x;
-            view.y = rect.y;
-            view.w = rect.w;
-            view.h = rect.h;
-            _ = c.wlr_xdg_toplevel_set_size(view.xdg, @intCast(rect.w), @intCast(rect.h));
+            var i: usize = 0;
+            for (self.views.items) |view| {
+                if (!view.mapped or view.workspace != self.workspace) continue;
+                if (view.floating or view.fullscreen) continue;
+                const rect = rects[i];
+                i += 1;
+                view.x = rect.x;
+                view.y = rect.y;
+                view.w = rect.w;
+                view.h = rect.h;
+                _ = c.wlr_xdg_toplevel_set_size(view.xdg, @intCast(rect.w), @intCast(rect.h));
+            }
         }
+    }
+
+    /// Puts a floating view at the centre of the usable area with a
+    /// reasonable default size (or its current size if that is sane).
+    fn centreFloating(self: *Server, view: *View) void {
+        var bx: c_int = 0;
+        var by: c_int = 0;
+        var bw: c_int = 0;
+        var bh: c_int = 0;
+        if (!kairo_output_layout_box(self.output_layout, &bx, &by, &bw, &bh)) return;
+        const w = if (view.w >= 200 and view.w < bw) view.w else 640;
+        const h = if (view.h >= 150 and view.h < bh) view.h else 480;
+        view.w = w;
+        view.h = h;
+        view.x = bx + @divTrunc(bw - w, 2);
+        view.y = by + @divTrunc(bh - h, 2);
+        _ = c.wlr_xdg_toplevel_set_size(view.xdg, @intCast(w), @intCast(h));
+    }
+
+    fn toggleFloat(self: *Server) void {
+        const view = self.focused orelse return;
+        view.floating = !view.floating;
+        if (view.floating) {
+            self.centreFloating(view);
+        }
+        self.arrange();
+    }
+
+    fn toggleFullscreen(self: *Server) void {
+        const view = self.focused orelse return;
+        view.fullscreen = !view.fullscreen;
+        if (view.fullscreen) view.floating = false;
+        self.arrange();
+    }
+
+    /// Begins a pointer grab on a floating view. Called from the real button
+    /// path (with a modifier held) and from the control socket for tests.
+    fn beginGrab(self: *Server, view: *View, mode: GrabMode) void {
+        self.grab = .{
+            .mode = mode,
+            .view = view,
+            .start_x = self.cursor.*.x,
+            .start_y = self.cursor.*.y,
+            .orig_x = view.x,
+            .orig_y = view.y,
+            .orig_w = view.w,
+            .orig_h = view.h,
+        };
+    }
+
+    /// Applies pointer movement to an active grab. Returns false when no
+    /// grab is active.
+    fn applyGrab(self: *Server) bool {
+        const grab = &(self.grab orelse return false);
+        const dx: i32 = @intFromFloat(self.cursor.*.x - grab.start_x);
+        const dy: i32 = @intFromFloat(self.cursor.*.y - grab.start_y);
+        switch (grab.mode) {
+            .move => {
+                grab.view.x = grab.orig_x + dx;
+                grab.view.y = grab.orig_y + dy;
+            },
+            .resize => {
+                grab.view.w = @max(120, grab.orig_w + dx);
+                grab.view.h = @max(90, grab.orig_h + dy);
+                _ = c.wlr_xdg_toplevel_set_size(grab.view.xdg, @intCast(grab.view.w), @intCast(grab.view.h));
+            },
+        }
+        return true;
     }
 
     /// Positions and sizes every known layer surface and recomputes the
@@ -422,16 +522,26 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
     const bg = hexToFloats(server.config.appearance.background);
     c.wlr_renderer_clear(server.renderer, &bg);
 
-    for (server.views.items) |view| {
-        if (!view.mapped or view.workspace != server.workspace) continue;
-        var ctx = RenderCtx{
-            .renderer = server.renderer,
-            .width = width,
-            .height = height,
-            .offset_x = view.x,
-            .offset_y = view.y,
-        };
-        c.wlr_xdg_surface_for_each_surface(view.xdg, paintSurface, &ctx);
+    // Tiled windows first, then floating ones above them, fullscreen on top.
+    var pass: usize = 0;
+    while (pass < 3) : (pass += 1) {
+        for (server.views.items) |view| {
+            if (!view.mapped or view.workspace != server.workspace) continue;
+            const wanted = switch (pass) {
+                0 => !view.floating and !view.fullscreen,
+                1 => view.floating and !view.fullscreen,
+                else => view.fullscreen,
+            };
+            if (!wanted) continue;
+            var ctx = RenderCtx{
+                .renderer = server.renderer,
+                .width = width,
+                .height = height,
+                .offset_x = view.x,
+                .offset_y = view.y,
+            };
+            c.wlr_xdg_surface_for_each_surface(view.xdg, paintSurface, &ctx);
+        }
     }
 
     // Layer surfaces draw above tiled windows. Layers of the same output are
@@ -476,6 +586,19 @@ fn onViewMap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
     std.log.debug("view mapped", .{});
     view.mapped = true;
     view.workspace = server.workspace;
+
+    // Window rules decide the initial floating/fullscreen/workspace state.
+    if (kairo.rules.resolve(server.config.rules, appIdOf(view), titleOf(view))) |rule| {
+        if (rule.workspace) |w| {
+            if (w >= 1 and w <= server.config.workspaces.count) view.workspace = w - 1;
+        }
+        if (rule.float) {
+            view.floating = true;
+            server.centreFloating(view);
+        }
+        if (rule.fullscreen) view.fullscreen = true;
+    }
+
     server.focus(view);
     server.arrange();
 }
@@ -647,30 +770,45 @@ const Hit = struct {
 };
 
 /// Topmost mapped view on the active workspace under layout coordinates.
+/// Fullscreen views sit above floating ones, which sit above tiled ones.
 fn hitTest(server: *Server, x: f64, y: f64) ?Hit {
-    var i = server.views.items.len;
-    while (i > 0) {
-        i -= 1;
-        const view = server.views.items[i];
-        if (!view.mapped or view.workspace != server.workspace) continue;
-        const vx: f64 = @floatFromInt(view.x);
-        const vy: f64 = @floatFromInt(view.y);
-        if (x < vx or y < vy) continue;
-        const vw: f64 = @floatFromInt(view.w);
-        const vh: f64 = @floatFromInt(view.h);
-        if (x >= vx + vw or y >= vy + vh) continue;
+    var pass: usize = 0;
+    while (pass < 3) : (pass += 1) {
+        var i = server.views.items.len;
+        while (i > 0) {
+            i -= 1;
+            const view = server.views.items[i];
+            if (!view.mapped or view.workspace != server.workspace) continue;
+            const wanted = switch (pass) {
+                0 => view.fullscreen,
+                1 => view.floating and !view.fullscreen,
+                else => !view.floating and !view.fullscreen,
+            };
+            if (!wanted) continue;
+            const vx: f64 = @floatFromInt(view.x);
+            const vy: f64 = @floatFromInt(view.y);
+            if (x < vx or y < vy) continue;
+            const vw: f64 = @floatFromInt(view.w);
+            const vh: f64 = @floatFromInt(view.h);
+            if (x >= vx + vw or y >= vy + vh) continue;
 
-        var sub_x: f64 = 0;
-        var sub_y: f64 = 0;
-        const surface = c.wlr_xdg_surface_surface_at(view.xdg, x - vx, y - vy, &sub_x, &sub_y);
-        if (surface == null) continue;
-        return .{ .view = view, .surface = surface, .sx = sub_x, .sy = sub_y };
+            var sub_x: f64 = 0;
+            var sub_y: f64 = 0;
+            const surface = c.wlr_xdg_surface_surface_at(view.xdg, x - vx, y - vy, &sub_x, &sub_y);
+            if (surface == null) continue;
+            return .{ .view = view, .surface = surface, .sx = sub_x, .sy = sub_y };
+        }
     }
     return null;
 }
 
 /// Updates pointer focus and forwards the motion to the client under it.
 fn pointerMotion(server: *Server, time_msec: u32) void {
+    if (server.grab) |_| {
+        // While grabbing, the dragged view follows the cursor.
+        _ = server.applyGrab();
+        return;
+    }
     const hit = hitTest(server, server.cursor.*.x, server.cursor.*.y);
     server.pointer_view = if (hit) |h| h.view else null;
     if (hit) |h| {
@@ -707,13 +845,34 @@ fn onCursorButton(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) v
     const event: *c.wlr_event_pointer_button = @ptrCast(@alignCast(data.?));
 
     if (event.*.state == c.WLR_BUTTON_PRESSED) {
-        // Clicking a window gives it keyboard focus, like any desktop.
-        if (hitTest(server, server.cursor.*.x, server.cursor.*.y)) |hit| {
-            if (server.focused != hit.view) server.focus(hit.view);
+        if (server.grab == null) {
+            if (hitTest(server, server.cursor.*.x, server.cursor.*.y)) |hit| {
+                if (server.focused != hit.view) server.focus(hit.view);
+                // Modifier + button on a floating view starts a move (left)
+                // or resize (right) grab.
+                if (hit.view.floating and grabModifierHeld(server)) {
+                    const right_button: u32 = 0x111; // BTN_RIGHT
+                    server.beginGrab(hit.view, if (event.*.button == right_button) .resize else .move);
+                }
+            }
         }
+    } else if (server.grab != null) {
+        // Any button release ends the grab.
+        server.grab = null;
     }
     _ = c.wlr_seat_pointer_notify_button(server.seat, event.*.time_msec, event.*.button, event.*.state);
     c.wlr_seat_pointer_notify_frame(server.seat);
+}
+
+/// True when a move/resize modifier is held on any keyboard. The headless
+/// smoke test has no keyboard device, so control-socket-driven grabs set
+/// synthetic_mods instead.
+fn grabModifierHeld(server: *Server) bool {
+    if (server.synthetic_mods) return true;
+    for (server.keyboards.items) |keyboard| {
+        if (modifierActive(keyboard, "Mod1") or modifierActive(keyboard, "Mod4")) return true;
+    }
+    return false;
 }
 
 fn onCursorAxis(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
@@ -759,6 +918,7 @@ fn onNewInput(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void 
     attach(kb_listener, &keyboard.*.events.key, onKey);
 
     c.wlr_seat_set_keyboard(server.seat, device);
+    server.keyboards.append(keyboard) catch {};
     server.has_keyboard = true;
     updateSeatCapabilities(server, device);
     std.log.info("keyboard added", .{});
@@ -874,9 +1034,11 @@ fn dispatch(server: *Server, action: kairo.keys.Action, arg: ?[]const u8) void {
         },
         .move_next => server.moveFocused(true),
         .move_prev => server.moveFocused(false),
+        .toggle_float => server.toggleFloat(),
+        .fullscreen => server.toggleFullscreen(),
         // Recognised bindings whose feature is not built yet: say so once
         // instead of appearing to do nothing.
-        .fullscreen, .toggle_float, .toggle_bar, .screenshot, .lock, .volume_up, .volume_down, .mute, .brightness_up, .brightness_down => {
+        .toggle_bar, .screenshot, .lock, .volume_up, .volume_down, .mute, .brightness_up, .brightness_down => {
             std.log.warn("binding action '{s}' is not implemented yet", .{@tagName(action)});
         },
     }
@@ -966,6 +1128,46 @@ fn onIpcReadable(fd: c_int, mask: u32, data: ?*anyopaque) callconv(.c) i32 {
     } else if (std.mem.eql(u8, req.cmd, "click")) {
         ipc_ctx.server.clickPointer();
         message = "clicked";
+    } else if (std.mem.eql(u8, req.cmd, "float")) {
+        ipc_ctx.server.toggleFloat();
+        message = "float toggled";
+    } else if (std.mem.eql(u8, req.cmd, "fullscreen")) {
+        ipc_ctx.server.toggleFullscreen();
+        message = "fullscreen toggled";
+    } else if (std.mem.eql(u8, req.cmd, "drag") or std.mem.eql(u8, req.cmd, "resize-drag")) {
+        // Test path: performs the same begin/motion/end sequence a real
+        // modifier+button drag would, relative to the current pointer.
+        const arg = req.arg orelse "";
+        const comma = std.mem.indexOfScalar(u8, arg, ',') orelse {
+            writeAll(client, "{\"ok\":false,\"message\":\"expected dx,dy\"}\n");
+            return 0;
+        };
+        const dx = std.fmt.parseFloat(f64, arg[0..comma]) catch {
+            writeAll(client, "{\"ok\":false,\"message\":\"bad dx\"}\n");
+            return 0;
+        };
+        const dy = std.fmt.parseFloat(f64, arg[comma + 1 ..]) catch {
+            writeAll(client, "{\"ok\":false,\"message\":\"bad dy\"}\n");
+            return 0;
+        };
+        const server = ipc_ctx.server;
+        if (server.focused) |view| {
+            if (!view.floating) {
+                ok = false;
+                message = "focused view is not floating";
+            } else {
+                const mode: GrabMode = if (std.mem.eql(u8, req.cmd, "drag")) .move else .resize;
+                server.synthetic_mods = true;
+                server.beginGrab(view, mode);
+                server.warpPointer(server.cursor.*.x + dx, server.cursor.*.y + dy);
+                server.synthetic_mods = false;
+                server.grab = null;
+                message = "dragged";
+            }
+        } else {
+            ok = false;
+            message = "no focused view";
+        }
     } else if (std.mem.eql(u8, req.cmd, "state")) {
         const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}, title {s}", .{
             ipc_ctx.server.workspace + 1,
@@ -1087,12 +1289,14 @@ pub fn main() !void {
         .alloc = alloc,
         .views = std.ArrayList(*View).init(alloc),
         .layers = std.ArrayList(*LayerSurface).init(alloc),
+        .keyboards = std.ArrayList(*c.wlr_keyboard).init(alloc),
         .lifetimes = std.heap.ArenaAllocator.init(alloc),
         .config = config,
         .running = true,
     };
     defer server.views.deinit();
     defer server.layers.deinit();
+    defer server.keyboards.deinit();
     server.layout.kind = kairo.layout.Kind.parse(config.layout.default) orelse .tile;
     server.gaps = .{ .inner = config.layout.gaps_inner, .outer = config.layout.gaps_outer };
 

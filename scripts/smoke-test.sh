@@ -58,7 +58,7 @@ export KAIRO_SOCKET="$SOCK"
 unset WAYLAND_DISPLAY
 
 step "Booting compositor (headless)"
-"$BUILD/bin/kairo-compositor" --headless --exit-after 12000 >"$WORK/comp.log" 2>&1 &
+"$BUILD/bin/kairo-compositor" --headless --exit-after 90000 >"$WORK/comp.log" 2>&1 &
 COMP_PID=$!
 
 for _ in $(seq 1 50); do
@@ -130,6 +130,29 @@ sleep 0.6
 check "monocle gives full area" "1264x704" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')"
 "$BUILD/bin/kairo" ctl layout tile --socket "$SOCK" >/dev/null
 sleep 0.4
+
+step "Floating layer"
+"$BUILD/bin/kairo" ctl float --socket "$SOCK" >/dev/null
+sleep 0.5
+check "floating leaves the tiling" "1264x704" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c2.log" | tail -1 | sed 's/.* //')"
+"$BUILD/bin/kairo" ctl pointer 700,400 --socket "$SOCK" >/dev/null
+check "hover over floating window" "hovered one" "$("$BUILD/bin/kairo" ctl pointer-state --socket "$SOCK")"
+"$BUILD/bin/kairo" ctl drag 200,200 --socket "$SOCK" >/dev/null
+sleep 0.3
+check "drag moves the floating window" "hovered two" "$("$BUILD/bin/kairo" ctl pointer 380,360 --socket "$SOCK" >/dev/null; "$BUILD/bin/kairo" ctl pointer-state --socket "$SOCK")"
+check "moved window still under new spot" "hovered one" "$("$BUILD/bin/kairo" ctl pointer 700,400 --socket "$SOCK" >/dev/null; "$BUILD/bin/kairo" ctl pointer-state --socket "$SOCK")"
+"$BUILD/bin/kairo" ctl resize-drag -60,-40 --socket "$SOCK" >/dev/null
+sleep 0.3
+check "resize drag reconfigures size" "698x664" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')"
+
+step "Fullscreen"
+"$BUILD/bin/kairo" ctl fullscreen --socket "$SOCK" >/dev/null
+sleep 0.5
+check "fullscreen takes the whole output" "1280x720" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')"
+"$BUILD/bin/kairo" ctl fullscreen --socket "$SOCK" >/dev/null
+"$BUILD/bin/kairo" ctl float --socket "$SOCK" >/dev/null
+sleep 0.5
+check "leaving float rejoins the tiling" "758x704" "$(grep -o 'toplevel configure [0-9]*x[0-9]*' "$WORK/c1.log" | tail -1 | sed 's/.* //')"
 
 step "Workspace switching"
 check "switch to workspace 3" "workspace switched" "$("$BUILD/bin/kairo" ctl workspace 3 --socket "$SOCK")"
