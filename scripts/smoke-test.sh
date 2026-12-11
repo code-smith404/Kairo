@@ -57,6 +57,8 @@ zig cc -o "$WORK/client" src/compositor/test-client.c "$PROTO/xdg-shell-protocol
 zig cc -o "$WORK/layer-client" src/compositor/layer-client.c \
   "$PROTO/wlr-layer-shell-unstable-v1-protocol.c" "$PROTO/xdg-shell-protocol.c" \
   -I"$PROTO" $(pkg-config --cflags --libs wayland-client) || { echo "layer client build failed"; exit 1; }
+zig cc -o "$WORK/globals" src/compositor/globals-client.c \
+  $(pkg-config --cflags --libs wayland-client) || { echo "globals client build failed"; exit 1; }
 
 export XDG_RUNTIME_DIR="$RUNTIME"
 export KAIRO_SOCKET="$SOCK"
@@ -79,9 +81,11 @@ export WAYLAND_DISPLAY="${DISPLAY_NAME:-wayland-0}"
 check "wayland display created" "yes" "$([ -n "$DISPLAY_NAME" ] && echo yes || echo no)"
 
 step "Protocol advertisement"
-GLOBALS=$(wayland-info 2>/dev/null)
+# Uses the suite's own registry client rather than `wayland-info`, which lives in
+# the optional wayland-utils package and is missing on some CI images.
+GLOBALS=$("$WORK/globals" 2>/dev/null)
 for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output zwlr_layer_shell_v1 zwlr_screencopy_manager_v1; do
-  check "advertises $iface" "yes" "$(echo "$GLOBALS" | grep -q "'$iface'" && echo yes || echo no)"
+  check "advertises $iface" "yes" "$(echo "$GLOBALS" | awk '{print $1}' | grep -qx "$iface" && echo yes || echo no)"
 done
 
 step "Control socket"

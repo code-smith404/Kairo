@@ -69,10 +69,6 @@ if ! zig build -Dcompositor-bin --prefix "$BUILD" > "$OUT/build.log" 2>&1; then
 fi
 check "compositor binary" "yes" "$([ -x "$BUILD/bin/kairo-compositor" ] && echo yes || echo no)"
 
-if ! command -v wayland-info >/dev/null; then
-  echo "  wayland-info not installed; skipping protocol checks"
-fi
-
 # The test client is the same one the headless smoke test uses.
 wayland-scanner client-header \
   /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
@@ -83,6 +79,11 @@ wayland-scanner private-code \
 if ! zig cc -o "$WORK/client" src/compositor/test-client.c "$PROTO/xdg-shell-protocol.c" \
     -I"$PROTO" $(pkg-config --cflags --libs wayland-client) 2>"$OUT/client-build.log"; then
   echo "  test client build failed (see $OUT/client-build.log)"
+  exit 1
+fi
+if ! zig cc -o "$WORK/globals" src/compositor/globals-client.c \
+    $(pkg-config --cflags --libs wayland-client) 2>"$OUT/globals-build.log"; then
+  echo "  globals client build failed (see $OUT/globals-build.log)"
   exit 1
 fi
 
@@ -124,14 +125,13 @@ DISPLAY_NAME=$(grep -o 'wayland-[0-9]*' "$OUT/compositor.log" | head -1)
 export WAYLAND_DISPLAY="${DISPLAY_NAME:-wayland-0}"
 check "wayland display created" "yes" "$([ -n "$DISPLAY_NAME" ] && echo yes || echo no)"
 
-if command -v wayland-info >/dev/null; then
-  step "Globals on the real backend"
-  GLOBALS=$(timeout 10 wayland-info 2>/dev/null)
-  for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output; do
-    check "advertises $iface" "yes" "$(echo "$GLOBALS" | grep -q "'$iface'" && echo yes || echo no)"
-  done
-  echo "$GLOBALS" > "$OUT/wayland-info.txt" 2>&1
-fi
+step "Globals on the real backend"
+# Uses the suite's own registry client, so this does not depend on wayland-utils.
+GLOBALS=$(timeout 10 "$WORK/globals" 2>/dev/null)
+for iface in wl_compositor wl_shm xdg_wm_base wl_seat wl_output; do
+  check "advertises $iface" "yes" "$(echo "$GLOBALS" | awk '{print $1}' | grep -qx "$iface" && echo yes || echo no)"
+done
+echo "$GLOBALS" > "$OUT/globals.txt" 2>&1
 
 step "Control socket"
 check "ping" "pong" "$("$BUILD/bin/kairo" ctl ping --socket "$SOCK" 2>&1)"
