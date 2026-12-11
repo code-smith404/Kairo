@@ -1,5 +1,8 @@
 # Kairo — working notes
 
+> **Start with [`AGENT.md`](AGENT.md)** — the continuation brief: verified state, ground rules, build/test commands, known limits, and next steps. This file keeps the layout notes and command reference; where they conflict, `AGENT.md` wins.
+
+
 ## What this is
 A lightweight Wayland desktop environment for Arch Linux. Core language: Zig 0.14.x.
 Upstream repo: `code-smith404/kairo` (main was an empty README; `rust-rewrite` held an
