@@ -37,6 +37,14 @@ early Rust prototype whose layout/tag/input semantics informed `src/wm/`).
 - `bash scripts/preview.sh` — build and serve settings UI on `$PORT`.
 - `zig fmt src build.zig` before committing.
 
+## Environment resets
+This workspace is wiped between sessions. Expect to reinstall, every time:
+- Zig (`bash scripts/get-zig.sh`), the wlroots/wayland dev packages,
+  `/tmp/kairo-protocols`, and `git config user.name/user.email`.
+- `~/.ssh` (push access). Regenerate a key and have the owner re-add it.
+Nothing in the project tree can survive this except tracked files; do not "fix"
+it by committing toolchains or keys.
+
 ## Rules
 - The compositor CAN run here, but only on the headless backend. It has never run
   on DRM/KMS hardware. Never claim hardware testing that did not happen, and
