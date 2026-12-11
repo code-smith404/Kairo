@@ -121,20 +121,30 @@ jobs:
 
       # Job logs require admin rights on this repository, so on failure publish
       # the tail of the smoke output to the check summary, which is public.
-      # Job logs need admin rights here, but annotations are public. Turn each
-      # failed check into an annotation so the reason is visible without them.
+      # Job logs need admin rights here, but annotations are public. Publish the
+      # relevant part of the smoke output as annotations so failures are visible.
       - name: Smoke test diagnostics
         if: failure()
         run: |
-          if [ -f /tmp/smoke.log ]; then
-            grep -F "FAIL" /tmp/smoke.log | sed 's/^ *//' | head -20 | while IFS= read -r line; do
-              clean="$(printf '%s' "$line" | sed 's/\x1b\[[0-9;]*m//g')"
-              echo "::error::$clean"
-            done
-          else
-            echo "::error::no smoke log was captured"
-          fi
-          # Also echo the last lines as grouped output for the run page.
+          python3 - <<'PYEOF'
+          import os, pathlib
+
+          log = pathlib.Path("/tmp/smoke.log")
+          if not log.exists():
+              print("::error::no smoke log was captured")
+              raise SystemExit(0)
+
+          lines = log.read_text(errors="replace").splitlines()
+          fails = [l for l in lines if "FAIL" in l]
+          if fails:
+              for line in fails[:15]:
+                  print("::error::" + line.strip()[:250])
+          else:
+              # No check failed, so the step died earlier: show the tail.
+              tail = [l for l in lines if l.strip()][-25:]
+              msg = "%0A".join(l.replace("%", "%25").replace("\r", "").strip()[:200] for l in tail)
+              print("::error::smoke-tests did not reach the checks. Last output:%0A" + msg)
+          PYEOF
           echo "### Smoke test tail"
           echo '```'
           tail -40 /tmp/smoke.log 2>/dev/null || echo "no log captured"
