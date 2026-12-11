@@ -8,9 +8,10 @@ Kairo has two testing environments, and it is important not to confuse them.
 pull request, and on demand.
 
 It installs the Wayland/wlroots development packages, fetches a pinned Zig 0.14.x
-toolchain with `scripts/get-zig.sh`, builds, runs the 16 unit tests, generates
-the protocol headers, and runs the 25-check compositor smoke test. It also checks
-the settings UI JavaScript parses.
+toolchain with `scripts/get-zig.sh`, generates the protocol files, builds all
+three binaries (`kairo`, `kairo-compositor`, `kairo-bar`), runs the unit tests,
+and runs the 47-check compositor smoke suite. It also enforces `zig fmt` and
+checks that the settings UI JavaScript parses.
 
 ### What this does and does not prove
 
@@ -22,8 +23,8 @@ A hosted runner is a virtual machine. It has:
 
 So the compositor runs on the **headless** backend there. That is enough to
 prove the parts that are easy to get wrong: protocol advertisement, tiling
-geometry, pointer hit testing, focus, workspace switching and the control
-socket. It is **not** evidence that the compositor works on real hardware, and
+geometry, pointer hit testing, focus, workspace switching, layer-shell exclusive
+zones, the bar as a separate process, screencopy, and the control socket. It is **not** evidence that the compositor works on real hardware, and
 no claim should be made that it is.
 
 ### Why `ubuntu-22.04` and not `ubuntu-latest`
@@ -93,7 +94,7 @@ export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build --prefix /tmp/kairo-build     # needs scripts/get-zig.sh first on Arch
 zig build test
 bash scripts/gen-protocols.sh /tmp/kairo-protocols
-bash scripts/smoke-test.sh              # expect "25 passed, 0 failed"
+bash scripts/smoke-test.sh              # expect "47 passed, 0 failed"
 bash scripts/drm-test.sh                # only on a machine with /dev/dri
 ```
 
@@ -101,11 +102,16 @@ bash scripts/drm-test.sh                # only on a machine with /dev/dri
 
 - The `ci.yml` step sequence has been run end to end from a cold cache in a
   Debian 12 container with wlroots 0.15.1, which matches `ubuntu-22.04`:
-  build, 16 unit tests, protocol generation and the 25-check smoke test all pass.
+  protocol generation, the full three-binary build, unit tests and the 47-check
+  smoke suite all pass.
 - `scripts/drm-test.sh` has been run with the DRM gate bypassed and the backend
   forced to headless, which exercised every assertion below that gate (14 checks
   passed). The DRM-specific parts — opening `/dev/dri`, real output modes, real
   input devices — have **not** been executed anywhere, because no machine with a
   GPU has been available to this project yet.
+- `scripts/gen-protocols.sh` fetches the wlr-protocols XML files (layer-shell,
+  screencopy) from gitlab.freedesktop.org when the distribution does not package
+  them, caching them outside the project. This is required on Debian/Ubuntu,
+  where `wlr-protocols` does not exist as a package.
 - The workflows themselves have not yet completed a run on GitHub at the time of
   writing; see the Actions tab for the authoritative result.

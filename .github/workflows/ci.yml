@@ -41,7 +41,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config curl xz-utils \
             libwlroots-dev libwayland-dev wayland-protocols wayland-utils \
-            libxkbcommon-dev libpixman-1-dev libseat-dev libdrm-dev
+            libxkbcommon-dev libpixman-1-dev libseat-dev libdrm-dev \
+            libcairo2-dev
 
       - name: Show library versions
         run: pkg-config --modversion wlroots wayland-server xkbcommon pixman-1
@@ -56,14 +57,17 @@ jobs:
       - name: Formatting
         run: zig fmt --check src build.zig
 
-      - name: Build
-        run: zig build --prefix /tmp/kairo-build
+      - name: Generate Wayland protocol headers
+        run: bash scripts/gen-protocols.sh /tmp/kairo-protocols
+
+      - name: Build (all binaries)
+        run: |
+          zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin \
+            --prefix /tmp/kairo-build
+          ls -l /tmp/kairo-build/bin
 
       - name: Unit tests
         run: zig build test
-
-      - name: Generate Wayland protocol headers
-        run: bash scripts/gen-protocols.sh /tmp/kairo-protocols
 
       - name: Headless compositor smoke test
         run: bash scripts/smoke-test.sh
@@ -84,6 +88,6 @@ jobs:
             echo "Runner: \`${{ runner.os }}\` (hosted, software rendering)"
             echo "wlroots: \`$(pkg-config --modversion wlroots 2>/dev/null || echo n/a)\`"
             echo ""
-            echo "The compositor ran on the **headless** backend. This does not"
-            echo "exercise DRM/KMS or real input devices."
+            echo "All binaries were built; the compositor ran on the **headless**"
+            echo "backend. This does not exercise DRM/KMS or real input devices."
           } >> "$GITHUB_STEP_SUMMARY"
