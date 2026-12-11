@@ -7,6 +7,10 @@ Semantic Versioning. Nothing is listed as working unless it has been run.
 
 ### Added
 
+- New Kairo logo: a luminous purple glass prism (redrawn as scalable vector art
+  from the supplied artwork). Used in the settings UI, favicon, About page,
+  README, and installed as `kairo.svg` in the hicolor icon theme.
+
 - Layer-shell (`wlr_layer_shell_v1`) in the compositor: anchored surfaces,
   margins, exclusive zones that shrink the tiling area. Headless-tested.
 - `kairo-bar` (`zig build -Dbar-bin`): separate-process layer-shell status bar

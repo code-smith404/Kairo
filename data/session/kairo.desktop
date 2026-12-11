@@ -2,5 +2,6 @@
 Name=Kairo
 Comment=Lightweight Zig Wayland desktop
 Exec=kairo session
+Icon=kairo
 Type=Application
 DesktopNames=Kairo

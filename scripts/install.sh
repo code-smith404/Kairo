@@ -120,7 +120,7 @@ backup_config() {
 
 install_files() {
   say "Installing to $PREFIX"
-  run install -d "$BIN_DIR" "$SHARE_DIR" "$SESSION_DIR" "$SHARE_DIR/ui" "$SHARE_DIR/themes"
+  run install -d "$BIN_DIR" "$SHARE_DIR" "$SESSION_DIR" "$SHARE_DIR/ui" "$SHARE_DIR/themes" "$SHARE_DIR/icons/hicolor/scalable/apps"
   run install -m 0755 zig-out/bin/kairo "$BIN_DIR/kairo"
   if [ -x zig-out/bin/kairo-compositor ]; then
     run install -m 0755 zig-out/bin/kairo-compositor "$BIN_DIR/kairo-compositor"
@@ -128,6 +128,7 @@ install_files() {
   run install -m 0644 data/ui/index.html data/ui/app.css data/ui/app.js \
     data/ui/favicon.svg data/ui/logo.svg "$SHARE_DIR/ui/"
   run install -m 0644 data/themes/*.json "$SHARE_DIR/themes/"
+  run install -m 0644 assets/kairo-logo.svg "$SHARE_DIR/icons/hicolor/scalable/apps/kairo.svg"
   # The compositor cannot host a full session yet, so a display-manager entry
   # would only offer a login that leaves you on a bare screen. Install it only
   # when a compositor binary was actually built.

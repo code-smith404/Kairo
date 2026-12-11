@@ -1,5 +1,7 @@
 # Kairo
 
+<p align="center"><img src="assets/kairo-logo.svg" alt="Kairo logo — a luminous purple glass prism on black" width="180"></p>
+
 A lightweight Wayland desktop environment for Arch Linux, written in Zig.
 
 Kairo is being built as one small set of programs instead of a stack of

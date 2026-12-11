@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kairo Settings</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/logo.svg">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -13,10 +14,7 @@
 <div class="shell">
   <aside class="rail">
     <div class="brand">
-      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M7 5h4v9l8-9h5l-9 10 9.5 12h-5.3L12 16.4V27H7z" fill="currentColor"/>
-        <circle cx="25.5" cy="6.5" r="2.5" fill="var(--accent)"/>
-      </svg>
+      <img class="mark logo-img" src="/logo.svg" alt="Kairo logo" width="30" height="30">
       <span class="brand-text"><strong>Kairo</strong><small>settings</small></span>
     </div>
 
@@ -422,7 +420,8 @@
     <section class="panel" id="s-about" aria-labelledby="h-about" hidden>
       <h2 class="sr-only" id="h-about">About</h2>
       <div class="about">
-        <p class="about-lede">Kairo is a lightweight Wayland desktop for Arch Linux: a Zig compositor, a compositor-drawn bar, a notification daemon and a settings service, with no Electron and no client-side toolkit in the shell.</p>
+        <img class="about-logo" src="/logo.svg" alt="Kairo glass prism logo" width="132" height="132">
+      <p class="about-lede">Kairo is a lightweight Wayland desktop for Arch Linux: a Zig compositor, a compositor-drawn bar, a notification daemon and a settings service, with no Electron and no client-side toolkit in the shell.</p>
         <dl class="spec mono">
           <div><dt>Version</dt><dd id="about-version">—</dd></div>
           <div><dt>Compositor</dt><dd>wlroots 0.19</dd></div>

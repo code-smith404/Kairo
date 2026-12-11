@@ -75,6 +75,8 @@ body {
 
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; }
 .mark { width: 30px; height: 30px; color: var(--fg); flex: none; }
+.logo-img { border-radius: 7px; object-fit: cover; box-shadow: 0 0 18px color-mix(in srgb, #c44dff 45%, transparent); }
+.about-logo { width: 132px; height: 132px; border-radius: 18px; display: block; margin: 6px 0 18px; box-shadow: 0 18px 50px rgb(0 0 0 / .45), 0 0 34px color-mix(in srgb, #b44dff 35%, transparent); }
 .brand-text { display: flex; flex-direction: column; line-height: 1.05; }
 .brand-text strong { font-family: var(--serif); font-size: 20px; letter-spacing: -0.02em; font-weight: 600; }
 .brand-text small { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .16em; text-transform: uppercase; margin-top: 3px; }
