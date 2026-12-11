@@ -38,17 +38,22 @@ check() {
 step() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
 step "Preparing"
-bash scripts/gen-protocols.sh "$PROTO" >/dev/null 2>&1 || true
+# gen-protocols.sh produces both the headers the build needs and the client
+# headers/sources the test clients link against. It resolves the wlr-protocols
+# XML files itself (system package, cache, or upstream), so nothing here may
+# assume a distribution path such as /usr/share/wlr-protocols.
+if ! bash scripts/gen-protocols.sh "$PROTO"; then
+  echo "protocol generation failed (see the message above)"
+  exit 1
+fi
+for f in xdg-shell-client-protocol.h xdg-shell-protocol.c \
+         wlr-layer-shell-unstable-v1-client-protocol.h wlr-layer-shell-unstable-v1-protocol.c; do
+  [ -f "$PROTO/$f" ] || { echo "missing generated protocol file: $PROTO/$f"; exit 1; }
+done
 mkdir -p "$RUNTIME" && chmod 700 "$RUNTIME"
 zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin --prefix "$BUILD" || { echo "build failed"; exit 1; }
-wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-client-protocol.h"
-wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml "$PROTO/xdg-shell-protocol.c"
 zig cc -o "$WORK/client" src/compositor/test-client.c "$PROTO/xdg-shell-protocol.c" \
   -I"$PROTO" $(pkg-config --cflags --libs wayland-client) || { echo "test client build failed"; exit 1; }
-wayland-scanner client-header /usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml \
-  "$PROTO/wlr-layer-shell-unstable-v1-client-protocol.h"
-wayland-scanner private-code /usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml \
-  "$PROTO/wlr-layer-shell-unstable-v1-protocol.c"
 zig cc -o "$WORK/layer-client" src/compositor/layer-client.c \
   "$PROTO/wlr-layer-shell-unstable-v1-protocol.c" "$PROTO/xdg-shell-protocol.c" \
   -I"$PROTO" $(pkg-config --cflags --libs wayland-client) || { echo "layer client build failed"; exit 1; }

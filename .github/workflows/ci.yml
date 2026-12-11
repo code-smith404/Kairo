@@ -110,11 +110,28 @@ jobs:
         run: zig build test
 
       - name: Headless compositor smoke test
-        run: bash scripts/smoke-test.sh
+        id: smoke
+        run: |
+          set -o pipefail
+          bash scripts/smoke-test.sh 2>&1 | tee /tmp/smoke.log
         env:
           ZIG_LOCAL_CACHE_DIR: /tmp/kairo-zig-cache
           KAIRO_BUILD_PREFIX: /tmp/kairo-build
           KAIRO_PROTOCOL_DIR: /tmp/kairo-protocols
+
+      # Job logs require admin rights on this repository, so on failure publish
+      # the tail of the smoke output to the check summary, which is public.
+      - name: Smoke test diagnostics
+        if: failure()
+        run: |
+          {
+            echo "### Smoke test failed"
+            echo ""
+            echo '```'
+            tail -80 /tmp/smoke.log 2>/dev/null || echo "no log captured"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::headless compositor smoke test failed"
 
       - name: UI JavaScript syntax
         run: node --check data/ui/app.js
