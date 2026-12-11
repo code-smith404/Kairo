@@ -52,6 +52,7 @@ const Ctx = struct {
     server: *Server = undefined,
     view: ?*View = null,
     layer: ?*LayerSurface = null,
+    popup: ?*Popup = null,
     output: ?*c.wlr_output = null,
     keyboard: ?*c.wlr_keyboard = null,
     device: ?*c.wlr_input_device = null,
@@ -113,6 +114,16 @@ const LayerSurface = struct {
     destroy_ctx: ?*Ctx = null,
 };
 
+/// An xdg-shell popup (menu, tooltip, combo box list). Popups belong to the
+/// view whose toplevel created them and are not tiled: their geometry comes
+/// from the client's positioner.
+const Popup = struct {
+    xdg: *c.wlr_xdg_surface,
+    view: *View,
+    server: *Server = undefined,
+    mapped: bool = false,
+};
+
 const Server = struct {
     alloc: std.mem.Allocator,
     display: *c.wl_display = undefined,
@@ -133,6 +144,7 @@ const Server = struct {
 
     views: std.ArrayList(*View),
     layers: std.ArrayList(*LayerSurface),
+    popups: std.ArrayList(*Popup),
     /// Area left for tiling after mapped layer surfaces reserved their
     /// exclusive zones. Recomputed by arrangeLayers; equals the output box
     /// when no layer surface is mapped.
@@ -401,7 +413,10 @@ const Server = struct {
         var now: c.timespec = undefined;
         _ = std.os.linux.clock_gettime(std.os.linux.CLOCK.MONOTONIC, @ptrCast(&now));
         const ms: u32 = @intCast(@max(0, now.tv_sec) * 1000 + @divTrunc(now.tv_nsec, 1_000_000));
-        if (hitTest(self, self.cursor.*.x, self.cursor.*.y)) |hit| self.focus(hit.view);
+        const hit = hitTest(self, self.cursor.*.x, self.cursor.*.y);
+        const inside_popup = hit != null and isPopupSurface(hit.?.surface);
+        if (!inside_popup and self.popups.items.len > 0) dismissPopups(self);
+        if (hit) |h| self.focus(h.view);
         _ = c.wlr_seat_pointer_notify_button(self.seat, ms, 0x110, c.WLR_BUTTON_PRESSED);
         _ = c.wlr_seat_pointer_notify_button(self.seat, ms, 0x110, c.WLR_BUTTON_RELEASED);
         c.wlr_seat_pointer_notify_frame(self.seat);
@@ -545,6 +560,22 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
         }
     }
 
+    // Popups (menus, tooltips) belong to one view but must sit above every
+    // toplevel, or a menu from a left-hand window would be covered by the
+    // window beside it. wlroots iterates the popup tree and converts each
+    // surface to the root xdg-surface's coordinates.
+    for (server.views.items) |view| {
+        if (!view.mapped or view.workspace != server.workspace) continue;
+        var ctx = RenderCtx{
+            .renderer = server.renderer,
+            .width = width,
+            .height = height,
+            .offset_x = view.x,
+            .offset_y = view.y,
+        };
+        c.wlr_xdg_surface_for_each_popup_surface(view.xdg, paintSurface, &ctx);
+    }
+
     // Layer surfaces draw above tiled windows. Layers of the same output are
     // painted in creation order; background-layer surfaces under windows are
     // not supported yet (nothing uses them).
@@ -658,10 +689,110 @@ fn onNewXdgSurface(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) 
     view.destroy_ctx = destroy_ctx;
     attach(destroy_ctx, &xdg.*.events.destroy, onViewDestroy);
 
+    const popup_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+    popup_ctx.* = .{ .server = server, .view = view };
+    attach(popup_ctx, &xdg.*.events.new_popup, onNewPopup);
+
     // Give the client a usable starting size; tiling overrides it on map.
     _ = c.wlr_xdg_toplevel_set_size(xdg, 640, 480);
     _ = c.wlr_xdg_surface_schedule_configure(xdg);
     std.log.info("new toplevel", .{});
+}
+
+/// A client asked to show a popup (menu, tooltip) from one of its surfaces.
+/// Popups are not tiled and never take focus; they are anchored to their
+/// parent and painted above the ordinary windows.
+fn onNewPopup(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    const ctx = fromListener(listener);
+    const server = ctx.server;
+    const view = ctx.view orelse return;
+    const xdg_popup: *c.wlr_xdg_popup = @ptrCast(@alignCast(data.?));
+    const xdg = xdg_popup.base;
+
+    const popup = server.alloc.create(Popup) catch return;
+    popup.* = .{ .xdg = xdg, .view = view, .server = server };
+    server.popups.append(popup) catch {
+        server.alloc.destroy(popup);
+        return;
+    };
+
+    // Keep the popup on screen: the box is the output in the root toplevel's
+    // surface coordinates.
+    var width: c_int = 0;
+    var height: c_int = 0;
+    if (server.first_output) |output| c.wlr_output_effective_resolution(output, &width, &height);
+    if (width > 0 and height > 0) {
+        const box = c.wlr_box{
+            .x = -view.x,
+            .y = -view.y,
+            .width = width,
+            .height = height,
+        };
+        c.wlr_xdg_popup_unconstrain_from_box(xdg_popup, &box);
+    }
+
+    const destroy_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+    destroy_ctx.* = .{ .server = server, .view = view, .popup = popup };
+    attach(destroy_ctx, &xdg.*.events.destroy, onPopupDestroy);
+
+    if (xdg.*.surface) |surface| {
+        const commit_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+        commit_ctx.* = .{ .server = server, .view = view, .popup = popup };
+        attach(commit_ctx, &surface.*.events.commit, onPopupCommit);
+    }
+
+    // Submenus are popups created from this popup's own xdg surface.
+    const nested_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+    nested_ctx.* = .{ .server = server, .view = view };
+    attach(nested_ctx, &xdg.*.events.new_popup, onNewPopup);
+
+    // Without a configure the client has no size and never attaches a buffer,
+    // so the menu stays invisible. wlroots expects the compositor to ask for it.
+    _ = c.wlr_xdg_surface_schedule_configure(xdg);
+    std.log.info("new popup for view {s}", .{titleOf(view)});
+}
+
+/// Popups need a configure before their first buffer; after that the client
+/// owns the geometry and wlroots tracks mapping for us.
+fn onPopupCommit(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    _ = data;
+    const popup = fromListener(listener).popup orelse return;
+    if (popup.xdg.*.mapped) {
+        popup.mapped = true;
+        return;
+    }
+    if (!popup.mapped) _ = c.wlr_xdg_surface_schedule_configure(popup.xdg);
+}
+
+fn onPopupDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    _ = data;
+    const ctx = fromListener(listener);
+    const popup = ctx.popup orelse return;
+    const server = ctx.server;
+    for (server.popups.items, 0..) |candidate, i| {
+        if (candidate == popup) {
+            _ = server.popups.orderedRemove(i);
+            break;
+        }
+    }
+    server.alloc.destroy(popup);
+    std.log.info("popup destroyed", .{});
+}
+
+/// Closes every open popup, as clicking outside a menu should.
+fn dismissPopups(server: *Server) void {
+    var i = server.popups.items.len;
+    while (i > 0) {
+        i -= 1;
+        c.wlr_xdg_popup_destroy(server.popups.items[i].xdg);
+    }
+}
+
+/// True when the surface belongs to an xdg popup rather than a toplevel.
+fn isPopupSurface(surface: *c.wlr_surface) bool {
+    if (!c.wlr_surface_is_xdg_surface(surface)) return false;
+    const xdg = c.wlr_xdg_surface_from_wlr_surface(surface) orelse return false;
+    return xdg.*.role == c.WLR_XDG_SURFACE_ROLE_POPUP;
 }
 
 fn appIdOf(view: ?*View) []const u8 {
@@ -788,6 +919,15 @@ fn hitTest(server: *Server, x: f64, y: f64) ?Hit {
             if (!wanted) continue;
             const vx: f64 = @floatFromInt(view.x);
             const vy: f64 = @floatFromInt(view.y);
+
+            // A menu may hang outside its window, so test the popup tree before
+            // the window box.
+            var px: f64 = 0;
+            var py: f64 = 0;
+            if (c.wlr_xdg_surface_popup_surface_at(view.xdg, x - vx, y - vy, &px, &py)) |popup_surface| {
+                return .{ .view = view, .surface = popup_surface, .sx = px, .sy = py };
+            }
+
             if (x < vx or y < vy) continue;
             const vw: f64 = @floatFromInt(view.w);
             const vh: f64 = @floatFromInt(view.h);
@@ -846,6 +986,11 @@ fn onCursorButton(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) v
     const event: *c.wlr_event_pointer_button = @ptrCast(@alignCast(data.?));
 
     if (event.*.state == c.WLR_BUTTON_PRESSED) {
+        // A click that lands outside an open menu dismisses it, as the xdg-shell
+        // contract expects; the popup_done event tells the client why.
+        const hit_here = hitTest(server, server.cursor.*.x, server.cursor.*.y);
+        const inside_popup = hit_here != null and isPopupSurface(hit_here.?.surface);
+        if (!inside_popup and server.popups.items.len > 0) dismissPopups(server);
         if (server.grab == null) {
             if (hitTest(server, server.cursor.*.x, server.cursor.*.y)) |hit| {
                 if (server.focused != hit.view) server.focus(hit.view);
@@ -1170,13 +1315,14 @@ fn onIpcReadable(fd: c_int, mask: u32, data: ?*anyopaque) callconv(.c) i32 {
             message = "no focused view";
         }
     } else if (std.mem.eql(u8, req.cmd, "state")) {
-        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}, title {s}", .{
+        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}, title {s}, popups {d}", .{
             ipc_ctx.server.workspace + 1,
             ipc_ctx.server.layout.kind.name(),
             ipc_ctx.server.views.items.len,
             ipc_ctx.server.appId(ipc_ctx.server.focused),
             ipc_ctx.server.appId(ipc_ctx.server.pointer_view),
             titleOf(ipc_ctx.server.focused),
+            ipc_ctx.server.popups.items.len,
         }) catch "state";
         message = out;
     } else if (std.mem.eql(u8, req.cmd, "quit")) {
@@ -1289,6 +1435,7 @@ pub fn main() !void {
     var server = Server{
         .alloc = alloc,
         .views = std.ArrayList(*View).init(alloc),
+        .popups = std.ArrayList(*Popup).init(alloc),
         .layers = std.ArrayList(*LayerSurface).init(alloc),
         .keyboards = std.ArrayList(*c.wlr_keyboard).init(alloc),
         .lifetimes = std.heap.ArenaAllocator.init(alloc),
@@ -1296,6 +1443,7 @@ pub fn main() !void {
         .running = true,
     };
     defer server.views.deinit();
+    defer server.popups.deinit();
     defer server.layers.deinit();
     defer server.keyboards.deinit();
     server.layout.kind = kairo.layout.Kind.parse(config.layout.default) orelse .tile;

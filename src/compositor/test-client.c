@@ -21,9 +21,15 @@ static struct wl_surface *surface;
 static struct xdg_surface *xdg_surface;
 static struct xdg_toplevel *toplevel;
 static struct wl_buffer *buffer;
+static struct wl_surface *popup_surface;
+static struct xdg_surface *popup_xdg;
+static struct xdg_popup *popup;
+static struct wl_buffer *popup_buffer;
+static int popup_configured;
 static int configured_width;
 static int configured_height;
 static int got_configure;
+static int want_popup;
 
 static void shm_format(void *data, struct wl_shm *s, uint32_t format) {
 	(void)data; (void)s; (void)format;
@@ -92,6 +98,62 @@ static struct wl_buffer *make_buffer(int width, int height) {
 	return buf;
 }
 
+static void popup_surface_configure(void *data, struct xdg_surface *s, uint32_t serial) {
+	(void)data;
+	xdg_surface_ack_configure(s, serial);
+	if (popup_buffer == NULL) {
+		popup_buffer = make_buffer(180, 120);
+		if (popup_buffer != NULL) {
+			wl_surface_attach(popup_surface, popup_buffer, 0, 0);
+			wl_surface_damage_buffer(popup_surface, 0, 0, 180, 120);
+		}
+	}
+	popup_configured = popup_buffer != NULL;
+	printf("popup configured %dx%d\n", 180, 120);
+	fflush(stdout);
+	wl_surface_commit(popup_surface);
+}
+
+static const struct xdg_surface_listener popup_surface_listener = {
+	.configure = popup_surface_configure,
+};
+
+static void popup_configure(void *data, struct xdg_popup *p, int32_t x, int32_t y,
+		int32_t width, int32_t height) {
+	(void)data; (void)p;
+	printf("popup position %dx%d at %d,%d\n", width, height, x, y);
+	fflush(stdout);
+}
+
+static void popup_done(void *data, struct xdg_popup *p) {
+	(void)data; (void)p;
+	printf("popup done\n");
+	fflush(stdout);
+}
+
+static const struct xdg_popup_listener popup_listener = {
+	.configure = popup_configure,
+	.popup_done = popup_done,
+};
+
+/* Opens a menu-sized popup anchored inside the toplevel. This is what a
+ * toolkit does when a menu button is pressed, minus the toolkit. */
+static void open_popup(void) {
+	popup_surface = wl_compositor_create_surface(compositor);
+	popup_xdg = xdg_wm_base_get_xdg_surface(wm_base, popup_surface);
+	xdg_surface_add_listener(popup_xdg, &popup_surface_listener, NULL);
+
+	struct xdg_positioner *positioner = xdg_wm_base_create_positioner(wm_base);
+	xdg_positioner_set_size(positioner, 180, 120);
+	xdg_positioner_set_anchor_rect(positioner, 40, 40, 1, 1);
+	xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
+	xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+	popup = xdg_surface_get_popup(popup_xdg, xdg_surface, positioner);
+	xdg_popup_add_listener(popup, &popup_listener, NULL);
+	xdg_positioner_destroy(positioner);
+	wl_surface_commit(popup_surface);
+}
+
 static void xdg_surface_configure(void *data, struct xdg_surface *s, uint32_t serial) {
 	(void)data;
 	xdg_surface_ack_configure(s, serial);
@@ -111,6 +173,9 @@ static void xdg_surface_configure(void *data, struct xdg_surface *s, uint32_t se
 			printf("buffer creation failed: %s\n", strerror(errno));
 			fflush(stdout);
 		}
+	}
+	if (want_popup && popup == NULL) {
+		open_popup();
 	}
 	got_configure = 1;
 	wl_surface_commit(surface);
@@ -163,7 +228,8 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 };
 
 int main(int argc, char **argv) {
-	const char *app_id = argc > 1 ? argv[1] : "kairo-test";
+	want_popup = argc > 1 && strcmp(argv[1], "popup") == 0;
+	const char *app_id = want_popup ? "menu" : (argc > 1 ? argv[1] : "kairo-test");
 	const char *title = argc > 3 ? argv[3] : app_id;
 	const int seconds = argc > 2 ? atoi(argv[2]) : 2;
 
@@ -199,8 +265,23 @@ int main(int argc, char **argv) {
 	}
 
 	printf("configured=%d %s\n", got_configure, got_configure ? "ok" : "missing");
+	if (want_popup) {
+		printf("popup-configured=%d %s\n", popup_configured, popup_configured ? "ok" : "missing");
+	}
 	fflush(stdout);
 
+	if (popup != NULL) {
+		xdg_popup_destroy(popup);
+	}
+	if (popup_xdg != NULL) {
+		xdg_surface_destroy(popup_xdg);
+	}
+	if (popup_surface != NULL) {
+		wl_surface_destroy(popup_surface);
+	}
+	if (popup_buffer != NULL) {
+		wl_buffer_destroy(popup_buffer);
+	}
 	if (buffer != NULL) {
 		wl_buffer_destroy(buffer);
 	}
@@ -208,5 +289,5 @@ int main(int argc, char **argv) {
 	xdg_surface_destroy(xdg_surface);
 	wl_surface_destroy(surface);
 	wl_display_disconnect(display);
-	return got_configure ? 0 : 1;
+	return (got_configure && (!want_popup || popup_configured)) ? 0 : 1;
 }

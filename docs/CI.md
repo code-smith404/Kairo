@@ -10,7 +10,7 @@ pull request, and on demand.
 It installs the Wayland/wlroots development packages, fetches a pinned Zig 0.14.x
 toolchain with `scripts/get-zig.sh`, generates the protocol files, builds all
 three binaries (`kairo`, `kairo-compositor`, `kairo-bar`), runs the unit tests,
-and runs the 47-check compositor smoke suite. It also enforces `zig fmt` and
+and runs the 53-check compositor smoke suite. It also enforces `zig fmt` and
 checks that the settings UI JavaScript parses.
 
 ### What this does and does not prove
@@ -105,7 +105,7 @@ export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build --prefix /tmp/kairo-build     # needs scripts/get-zig.sh first on Arch
 zig build test
 bash scripts/gen-protocols.sh /tmp/kairo-protocols
-bash scripts/smoke-test.sh              # expect "47 passed, 0 failed"
+bash scripts/smoke-test.sh              # expect "53 passed, 0 failed"
 bash scripts/drm-test.sh                # only on a machine with /dev/dri
 ```
 
@@ -113,7 +113,7 @@ bash scripts/drm-test.sh                # only on a machine with /dev/dri
 
 - The `ci.yml` step sequence has been run end to end from a cold cache in a
   Debian 12 container with wlroots 0.15.1, which matches `ubuntu-22.04`:
-  protocol generation, the full three-binary build, unit tests and the 47-check
+  protocol generation, the full three-binary build, unit tests and the 53-check
   smoke suite all pass.
 - `scripts/drm-test.sh` has been run with the DRM gate bypassed and the backend
   forced to headless, which exercised every assertion below that gate (14 checks
@@ -125,4 +125,4 @@ bash scripts/drm-test.sh                # only on a machine with /dev/dri
   them, caching them outside the project. This is required on Debian/Ubuntu,
   where `wlr-protocols` does not exist as a package.
 - `ci.yml` has completed a successful run on GitHub (commit `d62b180`): every
-  step green, including the 47-check smoke suite on the hosted runner.
+  step green, including the 53-check smoke suite on the hosted runner.

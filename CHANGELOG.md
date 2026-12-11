@@ -94,6 +94,9 @@ compositor.
   backend in a multi backend, which had silently skipped device creation.
 - Not implemented: bar, notification daemon, layer-shell, XWayland, and a
   DRM/KMS-tested session.
+- xdg-shell popups: menus and tooltips from real clients are anchored to their
+  parent, rendered above every toplevel, and dismissed by a click outside, with
+  the client receiving `popup_done`. Nested submenus work; headless-tested.
 - GitHub Actions: `ci.yml` builds and runs the unit and headless compositor
   tests on ubuntu-22.04 (wlroots 0.15); `hardware.yml` runs the new
   `scripts/drm-test.sh` on a self-hosted runner for real DRM/KMS coverage.

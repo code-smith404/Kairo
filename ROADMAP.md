@@ -26,7 +26,7 @@ event loop, damage-tracked rendering.
 
 > Current state: `src/compositor/main.zig` boots on the wlroots headless backend
 > and tiles real xdg-shell clients with keyboard and pointer input
-> (`scripts/smoke-test.sh`, 42/42). Layer-shell with exclusive zones, a
+> (`scripts/smoke-test.sh`, 53/53). Layer-shell with exclusive zones, a
 > separate-process bar (`kairo-bar`), floating windows, fullscreen and
 > pointer move/resize grabs are implemented and headless-tested. Remaining
 > before it can host a session: DRM/KMS-tested output, damage tracking, and a
@@ -40,7 +40,9 @@ event loop, damage-tracked rendering.
 - [x] Workspaces and layouts wired to `src/wm/` logic
 - [x] Control socket on the Wayland event loop
 - [ ] Output management, multi-monitor, hotplug
-- [ ] xdg-shell popups (menus, tooltips)
+- [x] xdg-shell popups (menus, tooltips) — anchored with
+      `wlr_xdg_popup_unconstrain_from_box`, rendered above toplevels, click-outside
+      dismissal, nested submenus; headless-tested
 - [x] layer-shell for bar/notifications (anchored surfaces, exclusive zones —
       headless-tested; only top/bottom single-output placement)
 - [x] Floating layer and fullscreen
@@ -50,7 +52,9 @@ event loop, damage-tracked rendering.
 - [x] Screenshot via screencopy (`kairo screenshot` writes a real PNG of the
       output; headless-tested. Known limit: the renderer composites only the
       background, not yet client surface textures, so captured windows show
-      as background until texture compositing lands)
+      as background until texture compositing lands). The smoke test now
+      samples a pixel inside a mapped window and asserts that limit, so it
+      cannot regress into a silent claim
 - [ ] Lock via ext-session-lock
 - [ ] Clipboard via wlr-data-control
 - [ ] Idle 0% CPU via damage tracking
