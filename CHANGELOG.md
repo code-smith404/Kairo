@@ -7,18 +7,23 @@ Semantic Versioning. Nothing is listed as working unless it has been run.
 
 ### Fixed
 
+- Compositor: real DRM/KMS outputs were never enabled. `onNewOutput` warned
+  "output has no mode" and carried on, so the output stayed 0x0, published no
+  `wl_output` global and tiling fell back to a guessed 640x480. It now selects
+  the preferred mode, enables the output and commits it. Found by running
+  `scripts/drm-test.sh` on an Intel HD 5500 laptop panel, which now passes
+  21/21 (mode 1366x768, real client tiled, real pointer hit-test, capture).
+
 - `kairo screenshot` no longer assumes every screencopy frame is XRGB8888. The
   format the compositor advertises is now passed through to the buffer (a
   requirement of `wlr-screencopy`; ARGB8888 used to be rewritten as XRGB8888)
-  and decoded per format: ARGB/XRGB store B,G,R, ABGR/XBGR store R,G,B. That
-  channel mix-up is what makes a capture look blue-skinned on GLES2 outputs
-  without `EXT_read_format_bgra`, and it is the suspected cause of the
-  "channel-rotated colours" seen in an earlier full-suite screenshot. Unknown
-  formats are refused with an error instead of being rendered wrong. The CLI
-  now reports the format it decoded (`saved … (1280x720, xrgb8888)`), and the
-  smoke suite asserts the client and background colours are not rotated.
-  Verified: unit tests for all four formats plus y-inversion, and live captures
-  on the headless pixman backend. Not yet observed on DRM/GLES2 hardware.
+  and decoded per format: ARGB/XRGB store B,G,R, ABGR/XBGR store R,G,B. On the
+  real panel the compositor advertises `xbgr8888`, so captures used to come out
+  with R and B swapped — the "channel-rotated colours" seen earlier are
+  reproduced with the old binary on hardware and gone with this one. Unknown
+  formats are refused with an error instead of rendered wrong, the CLI reports
+  the format it decoded (`saved … (1366x768, xbgr8888)`), and both test suites
+  assert the client/background colours are exact.
 
 ### Added
 

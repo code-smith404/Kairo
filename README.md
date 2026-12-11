@@ -24,17 +24,19 @@ JavaScript served from localhost — no Electron, no bundled browser.
 | CLI: `doctor`, `config`, `theme`, `ctl`, `ipc-serve`, `session --dry-run` | Working | CLI smoke runs |
 | IPC control socket (line-delimited JSON) | Working | live request/response run |
 | Installer / uninstaller for Arch | Written | shell syntax check only |
-| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, window reordering, control socket | Working headless | `scripts/smoke-test.sh` (42/42) |
+| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, window reordering, control socket | Working on headless and DRM/KMS | `scripts/smoke-test.sh` (56/56), `scripts/drm-test.sh` (21/21) |
 | Bar (`kairo-bar`): layer-shell client, workspaces, title, clock, battery/network/audio, built-in bitmap font | Working headless | `scripts/smoke-test.sh` bar checks |
-| Notification daemon, locker, screenshot tool, XWayland | **Not implemented** — `kairo screenshot` and `kairo lock` exit with an explanation | — |
+| Screenshot (`kairo screenshot`, wlr-screencopy, PNG) | Working, format-aware | smoke + DRM suite pixel checks |
+| Notification daemon, locker, XWayland | **Not implemented** — `kairo lock` exits with an explanation | — |
 
-Nothing above claims more than it has been run through. The compositor boots and
-tiles real clients on the wlroots headless backend with working keyboard and
-pointer input, layer-shell surfaces, floating/fullscreen windows and a status
-bar, but it has not run on DRM/KMS real hardware and has no
-notification daemon, locker or screenshot integration yet. It is an opt-in build (`-Dcompositor-bin`)
-so the default build stays free of system library dependencies. See
-[ROADMAP.md](ROADMAP.md).
+Nothing above claims more than it has been run through. The compositor has now
+run on real DRM/KMS hardware on one machine (Intel HD 5500 iGPU, 1366x768 eDP
+panel): it set the mode, tiled a real client, hit-tested real pointer input and
+captured the panel through screencopy, 21/21 checks (`scripts/drm-test.sh`).
+It still has no damage tracking, notifications, locker or multi-monitor
+support, so it is not a complete desktop yet. It is an opt-in build
+(`-Dcompositor-bin`) so the default build stays free of system library
+dependencies. See [ROADMAP.md](ROADMAP.md).
 
 ## Requirements
 

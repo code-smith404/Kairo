@@ -474,8 +474,22 @@ fn onNewOutput(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void
         std.log.err("output: cannot initialise renderer", .{});
         return;
     }
+    // DRM outputs start disabled with no mode; the headless backend pre-enables
+    // its outputs, so this branch is DRM-only in practice. Without it the output
+    // stays 0x0, never publishes a wl_output global and tiling falls back to a
+    // guessed 640x480.
     if (output.*.width == 0) {
-        std.log.warn("output has no mode", .{});
+        if (c.wlr_output_preferred_mode(output)) |mode| {
+            c.wlr_output_set_mode(output, mode);
+            c.wlr_output_enable(output, true);
+            if (!c.wlr_output_commit(output)) {
+                std.log.err("output: could not apply the preferred mode", .{});
+                return;
+            }
+            std.log.info("output mode {d}x{d}@{d}mHz", .{ mode.*.width, mode.*.height, mode.*.refresh });
+        } else {
+            std.log.warn("output has no mode and no preferred mode", .{});
+        }
     }
     output.*.data = server;
     _ = c.wlr_output_layout_add_auto(server.output_layout, output);

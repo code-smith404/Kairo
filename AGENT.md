@@ -39,7 +39,7 @@ Nothing below is aspirational — each item was run:
   `d62b180`). The job is pinned to `ubuntu-22.04` because its
   `libwlroots-dev` is 0.15.x, matching the compositor API. See `docs/CI.md`.
 - **Compositor** (`src/compositor/main.zig`, wlroots 0.15 API): boots
-  headless, xdg-shell toplevels, keyboard, pointer hit-testing /
+  headless and on DRM/KMS, xdg-shell toplevels, keyboard, pointer hit-testing /
   click-to-focus, workspaces, floating/fullscreen, move/resize grabs,
   window reordering via `ctl move next|prev`, layer-shell exclusive
   zones, separate-process `kairo-bar`, `wlr-screencopy` screenshot/PNG,
@@ -52,6 +52,17 @@ Nothing below is aspirational — each item was run:
   hand-built projection+translate+scale drew nothing visible; screenshot
   pixel sampling proved the fix, and the smoke suite counts client pixels
   so it cannot silently regress.
+- **Compositor now verified on real DRM/KMS hardware** — run from a spare VT
+  (tty3) with `seatd`, as root, on the owner's Arch laptop: Intel HD 5500
+  (Broadwell) iGPU, eDP-1 at 1366x768@60Hz. `scripts/drm-test.sh` is **21/21**:
+  it sets the output mode (a real bug found here — `onNewOutput` never selected
+  a mode on DRM, so the output stayed 0x0 and tiling fell back to 640x480),
+  maps a real client tiled to mode-minus-gaps, hit-tests real pointer input,
+  captures the panel via screencopy and checks the colours.
+- **Screencopy format on the real panel is `xbgr8888`.** The pre-fix
+  `kairo screenshot` rotated every pixel there (client `#3a6ea5` → `#a56e3a`,
+  background `#0e1116` → `#16110e`); the format-aware code reproduces exact
+  colours. This closes the old "channel-rotated colours" open question.
 - **Smoke suite: 56/56** (`bash scripts/smoke-test.sh`), including popup
   checks, screenshot client-pixel/flat-colour checks, and exact-colour checks
   that fail if a capture's channels are rotated.
@@ -65,22 +76,18 @@ Nothing below is aspirational — each item was run:
 
 ## Hard limits / known unknowns (state these honestly)
 
-- **The compositor has never run on real DRM/KMS hardware** — only the
-  headless backend. Hosted GitHub runners have no GPU. Real-hardware
-  testing needs a self-hosted runner labelled `kairo-gpu`
-  (`.github/workflows/hardware.yml` is manual-only `workflow_dispatch`;
-  `scripts/drm-test.sh` fails loudly without `/dev/dri`). Registration
-  steps are in `docs/CI.md`. This is the top next step and can only happen
-  on the user's Arch PC.
-- **Open question, resolved in code, not on hardware**: earlier full-suite
-  screenshots showed channel-rotated colours. Root cause found in
-  `src/screenshot.zig`: it assumed every `wlr-screencopy` frame was XRGB8888,
-  but wlroots advertises XBGR8888 on GLES2 outputs without
-  `EXT_read_format_bgra`, and ARGB8888 was being rewritten as XRGB8888. The
-  capture path is now format-aware and unit-tested, and the smoke suite asserts
-  the client/background colours are exact. The headless backend here always
-  advertises XRGB8888, so the rotated case itself has still not been reproduced
-  — confirming it on DRM is part of the hardware test.
+- **DRM/KMS has been verified on exactly one machine**: the owner's Arch laptop
+  (Intel HD 5500, 1366x768 eDP-1) from tty3 with `seatd`, driven by
+  `scripts/drm-test.sh` (21/21). Other GPUs, multi-monitor, lid/hotplug and
+  suspend/resume are untested. Hosted GitHub runners still have no GPU, so
+  `.github/workflows/hardware.yml` remains manual-only; a self-hosted runner
+  labelled `kairo-gpu` would automate this (see `docs/CI.md`).
+- **Channel-rotated colours: explained and fixed.** `kairo screenshot` assumed
+  XRGB8888 for every screencopy frame. On the real panel wlroots advertises
+  XBGR8888 (GLES2 without `EXT_read_format_bgra`), so the old code swapped R and
+  B — reproduced on hardware with the pre-fix binary and fixed in the current
+  one. The headless backend always advertises XRGB8888, so only the DRM test can
+  catch a regression there.
 - The Arch installer (`scripts/install.sh`) has been syntax-checked, not
   executed end-to-end on Arch.
 - Job logs on GitHub Actions return 403 unauthenticated; diagnosis relies
@@ -132,14 +139,15 @@ unwritable; the compositor falls back to that path too.
 
 ## Next steps, in order
 
-1. Register the self-hosted `kairo-gpu` runner on the user's Arch PC and
-   run `scripts/drm-test.sh` on real hardware (see `docs/CI.md`).
-2. Investigate the channel-rotated colours in the full-suite screenshot.
-3. Run the Arch installer end to end on the real machine.
-4. Roadmap remainder (`ROADMAP.md`): damage tracking / idle 0% CPU,
-   multi-monitor + hotplug, server-side decorations, session lock
-   (`ext-session-lock`), clipboard (`wlr-data-control`), notification
-   daemon over D-Bus, wallpaper, PKGBUILD/AUR package.
+1. Build the remaining session pieces so Kairo can host a real login:
+   damage tracking / idle 0% CPU, working `kairo-bar` against a DRM session,
+   session lock, clipboard, notifications, server-side decorations,
+   multi-monitor + hotplug, wallpaper.
+2. Register the self-hosted `kairo-gpu` runner on the Arch PC so the now-passing
+   DRM suite runs in CI (see `docs/CI.md`); keep `hardware.yml` manual-only.
+3. Run the Arch installer end to end on the real machine, then add the session
+   entry.
+4. PKGBUILD/AUR package and signed release (`ROADMAP.md` Milestone 3).
 
 ## File map
 
@@ -153,8 +161,8 @@ unwritable; the compositor falls back to that path too.
 | `src/bar/` | `kairo-bar` layer-shell status bar (built-in 5×7 bitmap font) |
 | `src/settings/` + `data/ui/` | settings service + UI (logo in the rail/About) |
 | `assets/kairo-logo.svg` | canonical logo |
-| `scripts/smoke-test.sh` | 53-check headless suite |
-| `scripts/drm-test.sh` | real-hardware test (`WLR_BACKENDS=drm`) |
+| `scripts/smoke-test.sh` | 56-check headless suite |
+| `scripts/drm-test.sh` | real-hardware test, 21 checks (`WLR_BACKENDS=drm`) |
 | `scripts/gen-protocols.sh` / `scripts/get-zig.sh` | protocol gen / pinned Zig fetch |
 | `.github/workflows/ci.yml` | hosted CI (green, headless only) |
 | `.github/workflows/hardware.yml` | manual self-hosted DRM workflow |

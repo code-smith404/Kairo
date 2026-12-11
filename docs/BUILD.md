@@ -49,7 +49,7 @@ bash scripts/smoke-test.sh
 ```
 
 The script boots the compositor with the headless backend, connects a real
-xdg-shell client (`src/compositor/test-client.c`), and checks 53 things:
+xdg-shell client (`src/compositor/test-client.c`), and checks 56 things:
 advertised globals, the control socket, single-window tiling, two-window
 master/stack split, pointer hit testing inside and outside windows,
 click-to-focus, window reordering, monocle, workspace switching, layer-shell
@@ -59,10 +59,26 @@ shutdown.
 
 ### Running on real hardware
 
-The compositor currently is not a complete session: it has no layer-shell client
-support (needed for a bar), no notifications, and has not yet been run on
-DRM/KMS hardware. Do not
-add it to a login session expecting a usable desktop yet. See `ROADMAP.md`.
+The compositor now runs on real DRM/KMS hardware. It was verified on an Intel
+HD 5500 (Broadwell) laptop panel at 1366x768@60Hz, started from a spare VT
+(tty3, as root with `seatd`) because a running Wayland/X session holds DRM
+master:
+
+```sh
+sudo systemctl start seatd
+sudo chvt 3
+sudo -E env PATH=... scripts/drm-test.sh
+sudo chvt 2
+```
+
+`scripts/drm-test.sh` sets the output mode, tiles a real client, hit-tests real
+pointer input and captures the panel (21/21 checks). It also proves the
+screencopy pixel format: the panel's GLES2 read-back advertises `xbgr8888`, so
+a capture that assumes XRGB8888 comes out with R and B swapped.
+
+It is still not a complete session: no damage tracking, notifications, locker,
+multi-monitor or server-side decorations. Do not add it to a login session
+expecting a usable desktop yet. See `ROADMAP.md`.
 
 ## Keeping build caches out of the tree
 

@@ -24,6 +24,9 @@ implemented and tested. Small commits with real messages, pushed to GitHub.
 - `kairo screenshot` writes a real PNG via wlr-screencopy; the smoke test
   counts client-coloured pixels in captures.
 - Smoke suite: **56/56** (`bash scripts/smoke-test.sh`). Unit tests pass.
+- **DRM/KMS verified**: `scripts/drm-test.sh` is 21/21 on this laptop (Intel HD
+  5500, eDP-1 1366x768), run from tty3 as root with `seatd`. The compositor now
+  sets the output mode (it previously stayed 0x0).
   `zig fmt --check src build.zig` is clean.
 - GitHub Actions `ci.yml` is **green** on hosted runners (headless only —
   hosted runners have no GPU). First green run: commit `d62b180`.
@@ -32,10 +35,9 @@ implemented and tested. Small commits with real messages, pushed to GitHub.
   possible on my PC** — see `docs/CI.md` for runner registration.
 - Logo: purple glass prism (`assets/kairo-logo.svg`), used in the settings
   UI, favicon, About page, README, and installed as the hicolor app icon.
-- Known open question (partly resolved): the channel-rotated colours in an
-  earlier full-suite screenshot came from `kairo screenshot` assuming XRGB8888;
-  the capture path is now format-aware and unit-tested, but the rotated case
-  has not been reproduced (the headless backend always advertises XRGB8888).
+- Channel-rotated colours: fixed and reproduced on hardware. The panel
+  advertises `xbgr8888`; the old capture assumed XRGB8888 and swapped R/B. The
+  capture path is now format-aware and both suites assert exact colours.
 - Installer has never been executed on Arch; only syntax-checked.
 
 ## Environment notes
@@ -59,14 +61,17 @@ export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin
 zig build test
 bash scripts/smoke-test.sh         # expect 56 passed, 0 failed
-bash scripts/drm-test.sh           # real GPU test, from a spare VT
+sudo systemctl start seatd && sudo chvt 3
+sudo -E env PATH=... bash scripts/drm-test.sh   # expect 21 passed, 0 failed
+sudo chvt 2
 ```
 
 ## Next steps, in order
 
-1. Run `scripts/drm-test.sh` on real hardware; register the self-hosted
-   runner (`kairo-gpu` label) so `hardware.yml` can run. See `docs/CI.md`.
-2. Investigate the channel-rotated colours seen in the full-suite screenshot.
+1. Register the self-hosted runner (`kairo-gpu` label) so the now-passing DRM
+   suite runs in CI. See `docs/CI.md`.
+2. ~~Channel-rotated colours~~ — fixed: the panel advertises `xbgr8888` and
+   `kairo screenshot` now decodes every packed format.
 3. Remaining roadmap (ROADMAP.md): damage tracking / idle 0% CPU, session
    lock (ext-session-lock), clipboard (wlr-data-control), multi-monitor,
    notification daemon over D-Bus, PKGBUILD/AUR.

@@ -49,9 +49,10 @@ Nothing in the project tree can survive this except tracked files; do not "fix"
 it by committing toolchains or keys.
 
 ## Rules
-- The compositor CAN run here, but only on the headless backend. It has never run
-  on DRM/KMS hardware. Never claim hardware testing that did not happen, and
-  never claim a feature works from compilation alone.
+- The compositor CAN run here, but only on the headless backend. DRM/KMS was
+  verified once on the owner's laptop (Intel HD 5500, eDP-1 1366x768) via
+  `scripts/drm-test.sh` from tty3 — see AGENT.md. Never claim hardware testing
+  that did not happen, and never claim a feature works from compilation alone.
 - `zig fmt` before committing; CI enforces `zig fmt --check`.
 - Settings/config/theme/CLI code must keep `zig build test` green.
 - Never overwrite user config without a timestamped backup; use `core/config.zig` save path.
