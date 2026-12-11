@@ -33,16 +33,51 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config curl xz-utils \
-            libwlroots-dev libwayland-dev wayland-protocols wayland-utils \
-            libxkbcommon-dev libpixman-1-dev libseat-dev libdrm-dev \
-            libcairo2-dev
+          set -x
+          if ! sudo apt-get update; then
+            echo "::error::apt-get update failed"
+            {
+              echo "### apt-get update failed"
+              echo '```'
+              cat /etc/apt/sources.list 2>/dev/null | head -20
+              lsb_release -a 2>/dev/null || cat /etc/os-release
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # Install one at a time so a single unavailable package produces a
+          # precise message instead of a bare exit code 100.
+          failed=()
+          for pkg in build-essential pkg-config curl xz-utils \
+                     libwlroots-dev libwayland-dev wayland-protocols \
+                     wayland-utils libxkbcommon-dev libpixman-1-dev \
+                     libseat-dev libdrm-dev libcairo2-dev; do
+            if sudo apt-get install -y --no-install-recommends "$pkg"; then
+              echo "installed $pkg"
+            else
+              echo "::error::could not install $pkg"
+              failed+=("$pkg")
+            fi
+          done
+
+          if [ "${#failed[@]}" -gt 0 ]; then
+            {
+              echo "### Missing packages"
+              echo ""
+              echo "\`${failed[*]}\`"
+              echo ""
+              echo "Runner: \`$(. /etc/os-release && echo "$PRETTY_NAME")\`"
+              echo '```'
+              apt-cache policy "${failed[@]}" 2>&1 | head -40
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Show library versions
         run: pkg-config --modversion wlroots wayland-server xkbcommon pixman-1
