@@ -245,21 +245,26 @@ raw = zlib.decompress(idat)
 stride = w * 3
 assert len(raw) == h * (1 + stride), "unexpected raw size"
 colors = collections.Counter()
+win_px = 0
 for y in range(h):
     row = raw[y*(1+stride)+1:(y+1)*(1+stride)]
     for x in range(0, stride, 3):
-        colors[row[x:x+3]] += 1
-top = colors.most_common(1)[0][0].hex()
-print(f"{w}x{h} bg={top}")
+        px = row[x:x+3]
+        colors[px] += 1
+        if px == b"\x3a\x6e\xa5":
+            win_px += 1
+print(f"{w}x{h} win={win_px} colors={len(colors)}")
 EOF
 )
 check "PNG dimensions" "1280x720" "$(echo "$SHOT_INFO" | grep -o '^[0-9x]*')"
-check "captures compositor background" "bg=0e1116" "$(echo "$SHOT_INFO" | grep -o 'bg=[0-9a-f]*')"
-# Known limit (ROADMAP.md), confirmed by sampling a pixel inside a mapped
-# window: the renderer clears the background but client surface textures do not
-# reach the framebuffer yet, so a captured window shows as background. Asserted
-# as such rather than left as an untested claim.
-check "window pixels are not drawn yet" "bg=0e1116" "$(echo "$SHOT_INFO" | grep -o 'bg=[0-9a-f]*')"
+# A screenshot of a session with windows is not one flat colour; if texture
+# compositing regressed to "clear and draw nothing", this would be 1.
+check "frame is not a single flat colour" "yes" "$([ "$(echo "$SHOT_INFO" | grep -o 'colors=[0-9]*' | cut -d= -f2)" -gt 1 ] && echo yes || echo no)"
+# The test client fills its buffer with 0xff3a6ea5, so this proves client
+# surface textures reach the framebuffer and not just the cleared background.
+# The tiled window is 1264x634 of a 1280x720 frame, so the count is large.
+WIN_PX=$(echo "$SHOT_INFO" | grep -o 'win=[0-9]*' | cut -d= -f2)
+check "screenshot contains client pixels" "yes" "$([ "${WIN_PX:-0}" -gt 100000 ] && echo yes || echo no)"
 
 step "Shutdown"
 "$BUILD/bin/kairo" ctl quit --socket "$SOCK" >/dev/null 2>&1

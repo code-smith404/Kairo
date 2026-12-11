@@ -94,6 +94,13 @@ compositor.
   backend in a multi backend, which had silently skipped device creation.
 - Not implemented: bar, notification daemon, layer-shell, XWayland, and a
   DRM/KMS-tested session.
+- Fixed: client windows were never actually visible. The renderer built its
+  matrix by hand (projection, then translate, then scale), which applied the
+  scale in device space and pushed every surface outside the framebuffer;
+  screenshots, and therefore any future display of frames, showed only the
+  cleared background. Surfaces are now projected with `wlr_matrix_project_box`
+  against the output transform. The smoke test samples screenshot pixels, so
+  this cannot silently regress.
 - xdg-shell popups: menus and tooltips from real clients are anchored to their
   parent, rendered above every toplevel, and dismissed by a click outside, with
   the client receiving `popup_done`. Nested submenus work; headless-tested.

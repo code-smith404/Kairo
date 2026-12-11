@@ -50,11 +50,12 @@ event loop, damage-tracked rendering.
       path implemented, headless checks drive it via the control socket)
 - [ ] Window decorations (server-side titlebars)
 - [x] Screenshot via screencopy (`kairo screenshot` writes a real PNG of the
-      output; headless-tested. Known limit: the renderer composites only the
-      background, not yet client surface textures, so captured windows show
-      as background until texture compositing lands). The smoke test now
-      samples a pixel inside a mapped window and asserts that limit, so it
-      cannot regress into a silent claim
+      output; headless-tested, and the smoke test counts client-coloured pixels
+      in the capture, so it fails if texture compositing breaks)
+- [x] Client surface textures composited (windows, popups and layer surfaces
+      are projected with `wlr_matrix_project_box` against the output transform;
+      the previous hand-built projection+translate+scale drew nothing visible,
+      which the pixel-level check now guards against)
 - [ ] Lock via ext-session-lock
 - [ ] Clipboard via wlr-data-control
 - [ ] Idle 0% CPU via damage tracking

@@ -498,6 +498,12 @@ const RenderCtx = struct {
     height: i32,
     offset_x: i32,
     offset_y: i32,
+    /// The output's transform matrix (wlr_output::transform_matrix). Client
+    /// surfaces must be projected with wlr_matrix_project_box against it:
+    /// composing projection+translate+scale by hand applies the scale in
+    /// device space, so the window lands outside the framebuffer and nothing
+    /// is drawn. Verified by sampling screenshot pixels.
+    output_matrix: [9]f32 = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 },
 };
 
 fn paintSurface(surface: [*c]c.wlr_surface, sx: c_int, sy: c_int, data: ?*anyopaque) callconv(.c) void {
@@ -505,17 +511,18 @@ fn paintSurface(surface: [*c]c.wlr_surface, sx: c_int, sy: c_int, data: ?*anyopa
     const texture = c.wlr_surface_get_texture(surface);
     if (texture == null) return;
 
-    var matrix: [9]f32 = undefined;
-    c.wlr_matrix_projection(&matrix, ctx.width, ctx.height, c.WL_OUTPUT_TRANSFORM_NORMAL);
-
-    const fw: f32 = @floatFromInt(surface.*.current.width);
-    const fh: f32 = @floatFromInt(surface.*.current.height);
+    const fw: i32 = surface.*.current.width;
+    const fh: i32 = surface.*.current.height;
     if (fw <= 0 or fh <= 0) return;
 
-    const cx: f32 = @as(f32, @floatFromInt(ctx.offset_x + sx)) + fw / 2.0;
-    const cy: f32 = @as(f32, @floatFromInt(ctx.offset_y + sy)) + fh / 2.0;
-    c.wlr_matrix_translate(&matrix, cx, cy);
-    c.wlr_matrix_scale(&matrix, fw, fh);
+    const box = c.wlr_box{
+        .x = ctx.offset_x + sx,
+        .y = ctx.offset_y + sy,
+        .width = fw,
+        .height = fh,
+    };
+    var matrix: [9]f32 = undefined;
+    c.wlr_matrix_project_box(&matrix, &box, c.WL_OUTPUT_TRANSFORM_NORMAL, 0, &ctx.output_matrix);
 
     _ = c.wlr_render_texture_with_matrix(ctx.renderer, texture, &matrix, 1.0);
 
@@ -535,6 +542,7 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
     if (!c.wlr_output_attach_render(output, &buffer_age)) return;
 
     c.wlr_renderer_begin(server.renderer, @intCast(width), @intCast(height));
+    const out_matrix = output.*.transform_matrix;
     const bg = hexToFloats(server.config.appearance.background);
     c.wlr_renderer_clear(server.renderer, &bg);
 
@@ -555,6 +563,7 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
                 .height = height,
                 .offset_x = view.x,
                 .offset_y = view.y,
+                .output_matrix = out_matrix,
             };
             c.wlr_xdg_surface_for_each_surface(view.xdg, paintSurface, &ctx);
         }
@@ -572,6 +581,7 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
             .height = height,
             .offset_x = view.x,
             .offset_y = view.y,
+            .output_matrix = out_matrix,
         };
         c.wlr_xdg_surface_for_each_popup_surface(view.xdg, paintSurface, &ctx);
     }
@@ -587,6 +597,7 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
             .height = height,
             .offset_x = surf.x,
             .offset_y = surf.y,
+            .output_matrix = out_matrix,
         };
         c.wlr_layer_surface_v1_for_each_surface(surf.ls, paintSurface, &ctx);
     }
