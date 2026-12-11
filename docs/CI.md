@@ -27,6 +27,17 @@ geometry, pointer hit testing, focus, workspace switching, layer-shell exclusive
 zones, the bar as a separate process, screencopy, and the control socket. It is **not** evidence that the compositor works on real hardware, and
 no claim should be made that it is.
 
+### One thing the older image implies
+
+Ubuntu 22.04 ships `wayland-protocols` 1.25, which predates the
+`configure_bounds` and `wm_capabilities` events on `xdg_toplevel` (added in
+1.31). The generated header therefore has no such listener members, so
+`src/compositor/test-client.c` sets them only when the macro
+`XDG_TOPLEVEL_*_SINCE_VERSION` exists. Both paths have been compiled: one
+against 1.25 and one against 1.31. Without the guard the smoke test failed on
+the runner with "field designator 'wm_capabilities' does not refer to any
+field".
+
 ### Why `ubuntu-22.04` and not `ubuntu-latest`
 
 The compositor code is written against the wlroots 0.15 API. Ubuntu 22.04 ships

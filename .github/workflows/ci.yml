@@ -85,7 +85,7 @@ jobs:
           fi
 
       - name: Show library versions
-        run: pkg-config --modversion wlroots wayland-server xkbcommon pixman-1
+        run: pkg-config --modversion wlroots wayland-server xkbcommon pixman-1 wayland-protocols
 
       - name: Install pinned Zig
         id: zig

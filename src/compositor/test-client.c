@@ -135,19 +135,31 @@ static void toplevel_close(void *data, struct xdg_toplevel *t) {
 	fflush(stdout);
 }
 
+// wm_capabilities and configure_bounds were added in wayland-protocols 1.31.
+// Distributions with an older xdg-shell (Ubuntu 22.04 ships 1.25) generate a
+// listener without those members, so only reference them when present. The
+// test asserts tiling geometry, which neither event affects.
+#ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
 static void toplevel_bounds(void *data, struct xdg_toplevel *t, int32_t w, int32_t h) {
 	(void)data; (void)t; (void)w; (void)h;
 }
+#endif
 
+#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
 static void toplevel_capabilities(void *data, struct xdg_toplevel *t, struct wl_array *caps) {
 	(void)data; (void)t; (void)caps;
 }
+#endif
 
 static const struct xdg_toplevel_listener toplevel_listener = {
 	.configure = toplevel_configure,
 	.close = toplevel_close,
+#ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
 	.configure_bounds = toplevel_bounds,
+#endif
+#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
 	.wm_capabilities = toplevel_capabilities,
+#endif
 };
 
 int main(int argc, char **argv) {
