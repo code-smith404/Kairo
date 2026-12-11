@@ -124,5 +124,5 @@ bash scripts/drm-test.sh                # only on a machine with /dev/dri
   screencopy) from gitlab.freedesktop.org when the distribution does not package
   them, caching them outside the project. This is required on Debian/Ubuntu,
   where `wlr-protocols` does not exist as a package.
-- The workflows themselves have not yet completed a run on GitHub at the time of
-  writing; see the Actions tab for the authoritative result.
+- `ci.yml` has completed a successful run on GitHub (commit `d62b180`): every
+  step green, including the 47-check smoke suite on the hosted runner.
