@@ -26,13 +26,14 @@ event loop, damage-tracked rendering.
 
 > Current state: `src/compositor/main.zig` boots on the wlroots headless backend
 > **and on real DRM/KMS**, and tiles real xdg-shell clients with keyboard and
-> pointer input (`scripts/smoke-test.sh`, 56/56; `scripts/drm-test.sh`, 21/21).
+> pointer input (`scripts/smoke-test.sh`, 63/63; `scripts/drm-test.sh`, 21/21).
 > Layer-shell with exclusive zones, a separate-process bar (`kairo-bar`),
 > floating windows, fullscreen and pointer move/resize grabs are implemented
 > and headless-tested; on DRM the output mode is now selected and committed.
-> Remaining before it can host a session: damage tracking, server-side
-> decorations, a working bar/lock/clipboard set on a real VT, and a session
-> entry in the installer.
+> Damage-gated rendering is in (see the checklist item below), so an idle
+> session no longer recomposites every frame. Remaining before it can host a
+> session: server-side decorations, a working bar/lock/clipboard set on a
+> real VT, and a session entry in the installer.
 
 - [x] Backend selection (wlroots autocreate; headless for tests)
 - [x] Headless integration test (`scripts/smoke-test.sh`)
@@ -63,7 +64,11 @@ event loop, damage-tracked rendering.
       which the pixel-level check now guards against)
 - [ ] Lock via ext-session-lock
 - [ ] Clipboard via wlr-data-control
-- [ ] Idle 0% CPU via damage tracking
+- [x] Idle 0% CPU via damage-gated rendering — composites only when a surface
+      commits new pixels, layout/grabs change geometry, or wlroots asks via
+      `needs_frame` (screencopy); clients still get `frame_done` ticks when
+      idle so toolkits don't stall. Headless-verified (frame counter over
+      IPC, in-place redraw reaches the screen); not yet re-verified on DRM
 - [x] Verified on DRM/KMS hardware — Intel HD 5500 (Broadwell), eDP-1
       1366x768@60Hz, from tty3 with `seatd`: mode set, real client tiled,
       real pointer hit-test, screencopy capture (`scripts/drm-test.sh`, 21/21).

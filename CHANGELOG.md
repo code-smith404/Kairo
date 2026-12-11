@@ -27,6 +27,17 @@ Semantic Versioning. Nothing is listed as working unless it has been run.
 
 ### Added
 
+- Damage-gated rendering: the compositor no longer recomposites on every
+  output frame. A `render_dirty` flag is set only by things that change
+  pixels (surface buffer/damage commits on toplevels, popups and layer
+  surfaces; layout, grabs, workspace switches, map/unmap/destroy), and
+  wlroots' `needs_frame` is still honoured so an idle screenshot works.
+  Unchanged frames send `frame_done` to clients without touching the
+  framebuffer. Measured headless: idle CPU fell from ~24 to ~1 jiffy per
+  5 s. `kairo ctl state` reports `frames N, dirty B`; `kairo ctl render`
+  forces a repaint. Smoke suite now 63 checks, including in-place redraw
+  and idle-no-new-frames. Not yet re-verified on DRM hardware.
+
 - New Kairo logo: a luminous purple glass prism (redrawn as scalable vector art
   from the supplied artwork). Used in the settings UI, favicon, About page,
   README, and installed as `kairo.svg` in the hicolor icon theme.

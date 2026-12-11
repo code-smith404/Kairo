@@ -30,6 +30,8 @@ static int configured_width;
 static int configured_height;
 static int got_configure;
 static int want_popup;
+static int want_redraw;
+static int redraw_done;
 
 static void shm_format(void *data, struct wl_shm *s, uint32_t format) {
 	(void)data; (void)s; (void)format;
@@ -67,7 +69,7 @@ static const struct wl_registry_listener registry_listener = {
 	.global_remove = registry_remove,
 };
 
-static struct wl_buffer *make_buffer(int width, int height) {
+static struct wl_buffer *make_buffer_with(int width, int height, uint32_t colour) {
 	const int stride = width * 4;
 	const int size = stride * height;
 	char path[] = "/tmp/kairo-test-shm-XXXXXX";
@@ -86,7 +88,7 @@ static struct wl_buffer *make_buffer(int width, int height) {
 		return NULL;
 	}
 	for (int i = 0; i < width * height; i++) {
-		pixels[i] = 0xff3a6ea5;
+		pixels[i] = colour;
 	}
 	munmap(pixels, size);
 
@@ -96,6 +98,10 @@ static struct wl_buffer *make_buffer(int width, int height) {
 	wl_shm_pool_destroy(pool);
 	close(fd);
 	return buf;
+}
+
+static struct wl_buffer *make_buffer(int width, int height) {
+	return make_buffer_with(width, height, 0xff3a6ea5);
 }
 
 static void popup_surface_configure(void *data, struct xdg_surface *s, uint32_t serial) {
@@ -152,6 +158,30 @@ static void open_popup(void) {
 	xdg_popup_add_listener(popup, &popup_listener, NULL);
 	xdg_positioner_destroy(positioner);
 	wl_surface_commit(popup_surface);
+}
+
+/* Redraws in place: same size, new colour, no configure, no resize. This is
+ * what a text editor does when you type, and exactly what a compositor that
+ * only repaints on its own events would miss. The smoke test uses it to prove
+ * the damage path, printing "redrawn" once the new buffer is committed. */
+static void redraw_now(uint32_t colour) {
+	if (buffer != NULL) {
+		wl_buffer_destroy(buffer);
+		buffer = NULL;
+	}
+	int w = configured_width > 0 ? configured_width : 400;
+	int h = configured_height > 0 ? configured_height : 300;
+	buffer = make_buffer_with(w, h, colour);
+	if (buffer == NULL) {
+		printf("redraw buffer failed: %s\n", strerror(errno));
+		fflush(stdout);
+		return;
+	}
+	wl_surface_attach(surface, buffer, 0, 0);
+	wl_surface_damage_buffer(surface, 0, 0, w, h);
+	wl_surface_commit(surface);
+	printf("redrawn attached %dx%d\n", w, h);
+	fflush(stdout);
 }
 
 static void xdg_surface_configure(void *data, struct xdg_surface *s, uint32_t serial) {
@@ -229,7 +259,8 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 
 int main(int argc, char **argv) {
 	want_popup = argc > 1 && strcmp(argv[1], "popup") == 0;
-	const char *app_id = want_popup ? "menu" : (argc > 1 ? argv[1] : "kairo-test");
+	want_redraw = argc > 1 && strcmp(argv[1], "redraw") == 0;
+	const char *app_id = (want_popup || want_redraw) ? (want_redraw ? "redraw" : "menu") : (argc > 1 ? argv[1] : "kairo-test");
 	const char *title = argc > 3 ? argv[3] : app_id;
 	const int seconds = argc > 2 ? atoi(argv[2]) : 2;
 
@@ -262,6 +293,13 @@ int main(int argc, char **argv) {
 			break;
 		}
 		usleep(50000);
+		/* `redraw <seconds>`: after the first map, repaint once with a
+		 * different colour and keep existing. Used by the idle/repaint
+		 * checks; a normal client never takes this branch. */
+		if (want_redraw && got_configure && !redraw_done) {
+			redraw_now(0xffa53a6e);
+			redraw_done = 1;
+		}
 	}
 
 	printf("configured=%d %s\n", got_configure, got_configure ? "ok" : "missing");

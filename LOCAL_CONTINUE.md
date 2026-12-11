@@ -23,7 +23,7 @@ implemented and tested. Small commits with real messages, pushed to GitHub.
   against the output transform (the old hand-built matrix drew nothing).
 - `kairo screenshot` writes a real PNG via wlr-screencopy; the smoke test
   counts client-coloured pixels in captures.
-- Smoke suite: **56/56** (`bash scripts/smoke-test.sh`). Unit tests pass.
+- Smoke suite: **63/63** (`bash scripts/smoke-test.sh`). Unit tests pass.
 - **DRM/KMS verified**: `scripts/drm-test.sh` is 21/21 on this laptop (Intel HD
   5500, eDP-1 1366x768), run from tty3 as root with `seatd`. The compositor now
   sets the output mode (it previously stayed 0x0).
@@ -60,7 +60,7 @@ bash scripts/gen-protocols.sh /tmp/kairo-protocols
 export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin
 zig build test
-bash scripts/smoke-test.sh         # expect 56 passed, 0 failed
+bash scripts/smoke-test.sh         # expect 63 passed, 0 failed
 sudo systemctl start seatd && sudo chvt 3
 sudo -E env PATH=... bash scripts/drm-test.sh   # expect 21 passed, 0 failed
 sudo chvt 2

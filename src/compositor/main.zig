@@ -56,6 +56,7 @@ const Ctx = struct {
     output: ?*c.wlr_output = null,
     keyboard: ?*c.wlr_keyboard = null,
     device: ?*c.wlr_input_device = null,
+    surface: ?*c.wlr_surface = null,
 };
 
 fn fromListener(listener: [*c]c.wl_listener) *Ctx {
@@ -124,6 +125,97 @@ const Popup = struct {
     mapped: bool = false,
 };
 
+/// Everything the render loop paints for one surface, plus the frame-done tick.
+fn paintAll(server: *Server, width: i32, height: i32, out_matrix: [9]f32) void {
+    // Tiled windows first, then floating ones above them, fullscreen on top.
+    var pass: usize = 0;
+    while (pass < 3) : (pass += 1) {
+        for (server.views.items) |view| {
+            if (!view.mapped or view.workspace != server.workspace) continue;
+            const wanted = switch (pass) {
+                0 => !view.floating and !view.fullscreen,
+                1 => view.floating and !view.fullscreen,
+                else => view.fullscreen,
+            };
+            if (!wanted) continue;
+            var ctx = RenderCtx{
+                .renderer = server.renderer,
+                .width = width,
+                .height = height,
+                .offset_x = view.x,
+                .offset_y = view.y,
+                .output_matrix = out_matrix,
+            };
+            c.wlr_xdg_surface_for_each_surface(view.xdg, paintSurface, &ctx);
+        }
+    }
+
+    // Popups (menus, tooltips) belong to one view but must sit above every
+    // toplevel, or a menu from a left-hand window would be covered by the
+    // window beside it. wlroots iterates the popup tree and converts each
+    // surface to the root xdg-surface's coordinates.
+    for (server.views.items) |view| {
+        if (!view.mapped or view.workspace != server.workspace) continue;
+        var ctx = RenderCtx{
+            .renderer = server.renderer,
+            .width = width,
+            .height = height,
+            .offset_x = view.x,
+            .offset_y = view.y,
+            .output_matrix = out_matrix,
+        };
+        c.wlr_xdg_surface_for_each_popup_surface(view.xdg, paintSurface, &ctx);
+    }
+
+    // Layer surfaces draw above tiled windows. Layers of the same output are
+    // painted in creation order; background-layer surfaces under windows are
+    // not supported yet (nothing uses them).
+    for (server.layers.items) |surf| {
+        if (!surf.mapped) continue;
+        var ctx = RenderCtx{
+            .renderer = server.renderer,
+            .width = width,
+            .height = height,
+            .offset_x = surf.x,
+            .offset_y = surf.y,
+            .output_matrix = out_matrix,
+        };
+        c.wlr_layer_surface_v1_for_each_surface(surf.ls, paintSurface, &ctx);
+    }
+}
+
+/// Sends `frame_done` with a real timestamp to every currently painted
+/// surface, without touching the framebuffer. Clients that asked for a frame
+/// callback (which is how most toolkits pace themselves) are owed this tick
+/// even when nothing changed, or they would stall waiting for a repaint that
+/// will never come.
+fn tickFrameDone(server: *Server) void {
+    var tick = TickCtx{ .renderer = server.renderer };
+    for (server.views.items) |view| {
+        if (!view.mapped or view.workspace != server.workspace) continue;
+        c.wlr_xdg_surface_for_each_surface(view.xdg, tickSurface, &tick);
+        c.wlr_xdg_surface_for_each_popup_surface(view.xdg, tickSurface, &tick);
+    }
+    for (server.layers.items) |surf| {
+        if (!surf.mapped) continue;
+        c.wlr_layer_surface_v1_for_each_surface(surf.ls, tickSurface, &tick);
+    }
+}
+
+const TickCtx = struct {
+    renderer: *c.wlr_renderer,
+};
+
+fn tickSurface(surface: [*c]c.wlr_surface, sx: c_int, sy: c_int, data: ?*anyopaque) callconv(.c) void {
+    _ = sx;
+    _ = sy;
+    _ = data;
+    if (surface.*.current.width <= 0 or surface.*.current.height <= 0) return;
+    var now: c.timespec = undefined;
+    _ = std.os.linux.clock_gettime(std.os.linux.CLOCK.MONOTONIC, @ptrCast(&now));
+    c.wlr_surface_send_frame_done(surface, &now);
+}
+
 const Server = struct {
     alloc: std.mem.Allocator,
     display: *c.wl_display = undefined,
@@ -163,6 +255,22 @@ const Server = struct {
     keyboards: std.ArrayList(*c.wlr_keyboard),
     /// Set by the control socket to drive grab paths without a keyboard.
     synthetic_mods: bool = false,
+    /// Something changed since the last composite, so the next output frame
+    /// must actually repaint. Cleared after a successful paint. This is what
+    /// keeps an idle session at 0% CPU: without it every frame event clears
+    /// the output, re-uploads every client texture and page-flips an
+    /// identical image, forever.
+    render_dirty: bool = true,
+    /// Frames actually composited since startup. Exposed over the control
+    /// socket so idle behaviour is testable rather than asserted.
+    frames_rendered: u64 = 0,
+
+    /// Marks the next frame as needing a repaint and makes sure one is
+    /// scheduled. Safe to call from any signal handler.
+    fn markDirty(self: *Server) void {
+        self.render_dirty = true;
+        if (self.first_output) |output| c.wlr_output_schedule_frame(output);
+    }
 
     fn arrange(self: *Server) void {
         var bx: c_int = 0;
@@ -181,6 +289,7 @@ const Server = struct {
         // Fullscreen views take the whole output and are tiled around nothing.
         for (self.views.items) |view| {
             if (!view.mapped or view.workspace != self.workspace or !view.fullscreen) continue;
+            if (view.w != bw or view.h != bh or view.x != bx or view.y != by) self.markDirty();
             view.x = bx;
             view.y = by;
             view.w = bw;
@@ -203,6 +312,9 @@ const Server = struct {
                 if (view.floating or view.fullscreen) continue;
                 const rect = rects[i];
                 i += 1;
+                if (view.w != rect.w or view.h != rect.h or view.x != rect.x or view.y != rect.y) {
+                    self.markDirty();
+                }
                 view.x = rect.x;
                 view.y = rect.y;
                 view.w = rect.w;
@@ -226,6 +338,7 @@ const Server = struct {
         view.h = h;
         view.x = bx + @divTrunc(bw - w, 2);
         view.y = by + @divTrunc(bh - h, 2);
+        self.markDirty();
         _ = c.wlr_xdg_toplevel_set_size(view.xdg, @intCast(w), @intCast(h));
     }
 
@@ -235,6 +348,7 @@ const Server = struct {
         if (view.floating) {
             self.centreFloating(view);
         }
+        self.markDirty();
         self.arrange();
     }
 
@@ -242,6 +356,7 @@ const Server = struct {
         const view = self.focused orelse return;
         view.fullscreen = !view.fullscreen;
         if (view.fullscreen) view.floating = false;
+        self.markDirty();
         self.arrange();
     }
 
@@ -277,6 +392,7 @@ const Server = struct {
                 _ = c.wlr_xdg_toplevel_set_size(grab.view.xdg, @intCast(grab.view.w), @intCast(grab.view.h));
             },
         }
+        self.markDirty();
         return true;
     }
 
@@ -322,6 +438,7 @@ const Server = struct {
             surf.y = y;
             surf.w = w;
             surf.h = h;
+            if (surf.mapped) self.markDirty();
             _ = c.wlr_layer_surface_v1_configure(ls, @intCast(w), @intCast(h));
 
             // Exclusive zones reserve space once the surface is actually up;
@@ -380,6 +497,7 @@ const Server = struct {
         if (ws >= self.config.workspaces.count) return;
         self.workspace = ws;
         self.focused = null;
+        self.markDirty();
         self.arrange();
         // Focus the first mapped view on the new workspace.
         for (self.views.items) |v| {
@@ -462,8 +580,21 @@ const Server = struct {
 fn onOutputFrame(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
     _ = data;
     const ctx = fromListener(listener);
+    const server = ctx.server;
     const output = ctx.output orelse return;
-    renderOutput(ctx.server, output);
+
+    // `needs_frame` is wlroots telling us somebody is waiting on a
+    // committed buffer right now (screencopy sets it via
+    // wlr_output_schedule_frame; so do output mode changes). Honour it even
+    // when nothing visibly changed, or `kairo screenshot` on an idle screen
+    // would wait forever for a frame that never arrives.
+    const frame_requested = output.*.needs_frame;
+    if (!server.render_dirty and !frame_requested) {
+        tickFrameDone(server);
+        return;
+    }
+    server.render_dirty = false;
+    renderOutput(server, output);
 }
 
 fn onNewOutput(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
@@ -560,64 +691,16 @@ fn renderOutput(server: *Server, output: *c.wlr_output) void {
     const bg = hexToFloats(server.config.appearance.background);
     c.wlr_renderer_clear(server.renderer, &bg);
 
-    // Tiled windows first, then floating ones above them, fullscreen on top.
-    var pass: usize = 0;
-    while (pass < 3) : (pass += 1) {
-        for (server.views.items) |view| {
-            if (!view.mapped or view.workspace != server.workspace) continue;
-            const wanted = switch (pass) {
-                0 => !view.floating and !view.fullscreen,
-                1 => view.floating and !view.fullscreen,
-                else => view.fullscreen,
-            };
-            if (!wanted) continue;
-            var ctx = RenderCtx{
-                .renderer = server.renderer,
-                .width = width,
-                .height = height,
-                .offset_x = view.x,
-                .offset_y = view.y,
-                .output_matrix = out_matrix,
-            };
-            c.wlr_xdg_surface_for_each_surface(view.xdg, paintSurface, &ctx);
-        }
-    }
-
-    // Popups (menus, tooltips) belong to one view but must sit above every
-    // toplevel, or a menu from a left-hand window would be covered by the
-    // window beside it. wlroots iterates the popup tree and converts each
-    // surface to the root xdg-surface's coordinates.
-    for (server.views.items) |view| {
-        if (!view.mapped or view.workspace != server.workspace) continue;
-        var ctx = RenderCtx{
-            .renderer = server.renderer,
-            .width = width,
-            .height = height,
-            .offset_x = view.x,
-            .offset_y = view.y,
-            .output_matrix = out_matrix,
-        };
-        c.wlr_xdg_surface_for_each_popup_surface(view.xdg, paintSurface, &ctx);
-    }
-
-    // Layer surfaces draw above tiled windows. Layers of the same output are
-    // painted in creation order; background-layer surfaces under windows are
-    // not supported yet (nothing uses them).
-    for (server.layers.items) |surf| {
-        if (!surf.mapped) continue;
-        var ctx = RenderCtx{
-            .renderer = server.renderer,
-            .width = width,
-            .height = height,
-            .offset_x = surf.x,
-            .offset_y = surf.y,
-            .output_matrix = out_matrix,
-        };
-        c.wlr_layer_surface_v1_for_each_surface(surf.ls, paintSurface, &ctx);
-    }
+    paintAll(server, width, height, out_matrix);
 
     c.wlr_renderer_end(server.renderer);
-    _ = c.wlr_output_commit(output);
+    if (c.wlr_output_commit(output)) {
+        server.frames_rendered += 1;
+    } else {
+        // Nothing was displayed; repaint on the next frame instead of
+        // believing the screen is up to date.
+        server.render_dirty = true;
+    }
 }
 
 fn hexToFloats(hex: []const u8) [4]f32 {
@@ -657,6 +740,7 @@ fn onViewMap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
     }
 
     server.focus(view);
+    server.markDirty();
     server.arrange();
 }
 
@@ -667,6 +751,7 @@ fn onViewUnmap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void
     const server = ctx.server;
     view.mapped = false;
     if (server.focused == view) server.focused = null;
+    server.markDirty();
     server.arrange();
 }
 
@@ -676,6 +761,7 @@ fn onViewDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) vo
     const view = ctx.view orelse return;
     const server = ctx.server;
     if (server.focused == view) server.focused = null;
+    const was_mapped = view.mapped;
     for (server.views.items, 0..) |candidate, i| {
         if (candidate == view) {
             _ = server.views.orderedRemove(i);
@@ -683,6 +769,7 @@ fn onViewDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) vo
         }
     }
     server.alloc.destroy(view);
+    if (was_mapped) server.markDirty();
     server.arrange();
 }
 
@@ -717,6 +804,13 @@ fn onNewXdgSurface(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) 
     const popup_ctx = server.lifetimes.allocator().create(Ctx) catch return;
     popup_ctx.* = .{ .server = server, .view = view };
     attach(popup_ctx, &xdg.*.events.new_popup, onNewPopup);
+
+    // Repaint when the client changes its pixels (see onSurfaceContentCommit).
+    if (xdg.*.surface) |surface| {
+        const content_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+        content_ctx.* = .{ .server = server, .view = view, .surface = surface };
+        attach(content_ctx, &surface.*.events.commit, onSurfaceContentCommit);
+    }
 
     // Give the client a usable starting size; tiling overrides it on map.
     _ = c.wlr_xdg_toplevel_set_size(xdg, 640, 480);
@@ -781,9 +875,16 @@ fn onNewPopup(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void 
 /// owns the geometry and wlroots tracks mapping for us.
 fn onPopupCommit(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
     _ = data;
-    const popup = fromListener(listener).popup orelse return;
+    const ctx = fromListener(listener);
+    const popup = ctx.popup orelse return;
+    const was_mapped = popup.mapped;
     if (popup.xdg.*.mapped) {
         popup.mapped = true;
+        if (!was_mapped) ctx.server.markDirty();
+        // An already-open menu redrawing itself must repaint too.
+        const committed = popup.xdg.surface.*.current.committed;
+        const relevant: u32 = c.WLR_SURFACE_STATE_BUFFER | c.WLR_SURFACE_STATE_BUFFER_DAMAGE | c.WLR_SURFACE_STATE_SURFACE_DAMAGE;
+        if (committed & relevant != 0) ctx.server.markDirty();
         return;
     }
     if (!popup.mapped) _ = c.wlr_xdg_surface_schedule_configure(popup.xdg);
@@ -794,6 +895,7 @@ fn onPopupDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) v
     const ctx = fromListener(listener);
     const popup = ctx.popup orelse return;
     const server = ctx.server;
+    const was_mapped = popup.mapped;
     for (server.popups.items, 0..) |candidate, i| {
         if (candidate == popup) {
             _ = server.popups.orderedRemove(i);
@@ -801,6 +903,7 @@ fn onPopupDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) v
         }
     }
     server.alloc.destroy(popup);
+    if (was_mapped) server.markDirty();
     std.log.info("popup destroyed", .{});
 }
 
@@ -818,6 +921,22 @@ fn isPopupSurface(surface: *c.wlr_surface) bool {
     if (!c.wlr_surface_is_xdg_surface(surface)) return false;
     const xdg = c.wlr_xdg_surface_from_wlr_surface(surface) orelse return false;
     return xdg.*.role == c.WLR_XDG_SURFACE_ROLE_POPUP;
+}
+
+/// A client committed new pixels (a new buffer, or damage over the existing
+/// one) on a toplevel or layer surface. Without this listener the screen only
+/// repaints on compositor-side events, so a client redrawing in place would
+/// never appear until something else happened to trigger a frame. Only the
+/// flag is set here; the repaint itself happens on the next output frame, and
+/// while several commits queue up they coalesce into one composite. Note the
+/// popup surfaces are covered by onPopupCommit instead.
+fn onSurfaceContentCommit(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void {
+    _ = data;
+    const ctx = fromListener(listener);
+    const surface: *c.wlr_surface = @ptrCast(@alignCast(ctx.surface orelse return));
+    const committed = surface.*.current.committed;
+    const relevant: u32 = c.WLR_SURFACE_STATE_BUFFER | c.WLR_SURFACE_STATE_BUFFER_DAMAGE | c.WLR_SURFACE_STATE_SURFACE_DAMAGE;
+    if (committed & relevant != 0) ctx.server.markDirty();
 }
 
 fn appIdOf(view: ?*View) []const u8 {
@@ -847,6 +966,7 @@ fn onLayerMap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) void 
     surf.mapped = true;
     std.log.info("layer surface mapped ({s})", .{surf.ls.*.namespace});
     // Its exclusive zone now changes the area left for tiling.
+    server.markDirty();
     server.arrange();
 }
 
@@ -855,6 +975,7 @@ fn onLayerUnmap(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) voi
     const ctx = fromListener(listener);
     const surf = ctx.layer orelse return;
     surf.mapped = false;
+    ctx.server.markDirty();
     ctx.server.arrange();
 }
 
@@ -863,6 +984,7 @@ fn onLayerDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) v
     const ctx = fromListener(listener);
     const surf = ctx.layer orelse return;
     const server = ctx.server;
+    const was_mapped = surf.mapped;
     surf.mapped = false;
     for (server.layers.items, 0..) |candidate, i| {
         if (candidate == surf) {
@@ -871,6 +993,7 @@ fn onLayerDestroy(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c) v
         }
     }
     server.alloc.destroy(surf);
+    if (was_mapped) server.markDirty();
     server.arrange();
 }
 
@@ -904,6 +1027,13 @@ fn onNewLayerSurface(listener: [*c]c.wl_listener, data: ?*anyopaque) callconv(.c
     destroy_ctx.* = .{ .server = server, .layer = surf };
     surf.destroy_ctx = destroy_ctx;
     attach(destroy_ctx, &ls.*.events.destroy, onLayerDestroy);
+
+    // Repaint when the client changes its pixels (e.g. the bar's clock).
+    if (ls.*.surface) |surface| {
+        const content_ctx = server.lifetimes.allocator().create(Ctx) catch return;
+        content_ctx.* = .{ .server = server, .layer = surf, .surface = surface };
+        attach(content_ctx, &surface.*.events.commit, onSurfaceContentCommit);
+    }
 
     // Size and position the surface now so the client can map; re-run when it
     // maps (exclusive zone) or the layout changes.
@@ -1340,7 +1470,7 @@ fn onIpcReadable(fd: c_int, mask: u32, data: ?*anyopaque) callconv(.c) i32 {
             message = "no focused view";
         }
     } else if (std.mem.eql(u8, req.cmd, "state")) {
-        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}, title {s}, popups {d}", .{
+        const out = std.fmt.allocPrint(a, "workspace {d}, layout {s}, views {d}, focused {s}, hovered {s}, title {s}, popups {d}, frames {d}, dirty {d}", .{
             ipc_ctx.server.workspace + 1,
             ipc_ctx.server.layout.kind.name(),
             ipc_ctx.server.views.items.len,
@@ -1348,8 +1478,15 @@ fn onIpcReadable(fd: c_int, mask: u32, data: ?*anyopaque) callconv(.c) i32 {
             ipc_ctx.server.appId(ipc_ctx.server.pointer_view),
             titleOf(ipc_ctx.server.focused),
             ipc_ctx.server.popups.items.len,
+            ipc_ctx.server.frames_rendered,
+            @intFromBool(ipc_ctx.server.render_dirty),
         }) catch "state";
         message = out;
+    } else if (std.mem.eql(u8, req.cmd, "render")) {
+        // Force a repaint. Used by tests, and by anything that knows the screen
+        // changed without a surface commit to say so.
+        ipc_ctx.server.markDirty();
+        message = "render requested";
     } else if (std.mem.eql(u8, req.cmd, "quit")) {
         ipc_ctx.server.running = false;
         c.wl_display_terminate(ipc_ctx.server.display);

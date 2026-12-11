@@ -24,7 +24,7 @@ JavaScript served from localhost — no Electron, no bundled browser.
 | CLI: `doctor`, `config`, `theme`, `ctl`, `ipc-serve`, `session --dry-run` | Working | CLI smoke runs |
 | IPC control socket (line-delimited JSON) | Working | live request/response run |
 | Installer / uninstaller for Arch | Written | shell syntax check only |
-| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, window reordering, control socket | Working on headless and DRM/KMS | `scripts/smoke-test.sh` (56/56), `scripts/drm-test.sh` (21/21) |
+| Compositor core: wlroots backend, outputs, xdg-shell toplevels, keyboard and pointer input, click-to-focus, tiling, workspaces, window reordering, control socket | Working on headless and DRM/KMS | `scripts/smoke-test.sh` (63/63), `scripts/drm-test.sh` (21/21) |
 | Bar (`kairo-bar`): layer-shell client, workspaces, title, clock, battery/network/audio, built-in bitmap font | Working headless | `scripts/smoke-test.sh` bar checks |
 | Screenshot (`kairo screenshot`, wlr-screencopy, PNG) | Working, format-aware | smoke + DRM suite pixel checks |
 | Notification daemon, locker, XWayland | **Not implemented** — `kairo lock` exits with an explanation | — |

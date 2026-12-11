@@ -286,6 +286,69 @@ BGROT=$(echo "$SHOT_INFO" | grep -oE '(^| )bgrot=[0-9]+' | cut -d= -f2)
 check "background colour is not channel-rotated" "yes" \
   "$([ "${BG_PX:-0}" -gt 1000 ] && [ "${BGROT:-1}" -eq 0 ] && echo yes || echo no)"
 
+step "Idle rendering (damage-gated repaint)"
+# Frames must stop when nothing changes. `state` reports how many composites
+# have actually happened and whether a repaint is pending, so this is a count
+# rather than a guess about CPU usage.
+sleep 1
+IDLE1=$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | grep -oE 'frames [0-9]+' | cut -d' ' -f2)
+sleep 2
+IDLE2=$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | grep -oE 'frames [0-9]+' | cut -d' ' -f2)
+check "idle session composites no new frames" "yes" "$([ -n "$IDLE1" ] && [ "$IDLE1" = "${IDLE2:-}" ] && echo yes || echo no)"
+check "no repaint is pending while idle" "yes" \
+  "$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | grep -qE '(^| )dirty 0' && echo yes || echo no)"
+
+# A client that redraws in place (same size, new pixels, no resize) must still
+# reach the screen: that commit is the only thing that can wake the renderer.
+"$WORK/client" redraw 30 >"$WORK/redraw.log" 2>&1 &
+for _ in $(seq 1 60); do
+  grep -q "redrawn attached" "$WORK/redraw.log" 2>/dev/null && break
+  sleep 0.1
+done
+check "client redrew in place" "yes" "$(grep -q 'redrawn attached' "$WORK/redraw.log" && echo yes || echo no)"
+sleep 1
+AFTER_REDRAW=$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | grep -oE 'frames [0-9]+' | cut -d' ' -f2)
+check "in-place redraw caused a repaint" "yes" \
+  "$([ -n "$AFTER_REDRAW" ] && [ -n "$IDLE2" ] && [ "$AFTER_REDRAW" -gt "$IDLE2" ] && echo yes || echo no)"
+"$BUILD/bin/kairo" screenshot "$WORK/shot2.png" >/dev/null 2>&1
+REDRAW_PX=$(python3 - "$WORK/shot2.png" <<'EOF' 2>/dev/null || echo unreadable
+import struct, sys, zlib
+data = open(sys.argv[1], "rb").read()
+off, idat = 8, b""
+while off < len(data):
+    (length,), kind = struct.unpack(">I", data[off:off+4]), data[off+4:off+8]
+    body = data[off+8:off+8+length]
+    if kind == b"IHDR":
+        w, h = struct.unpack(">II", body[:8])
+    elif kind == b"IDAT":
+        idat += body
+    off += 12 + length
+raw = zlib.decompress(idat)
+stride = w * 3
+new_px = 0
+for y in range(h):
+    row = raw[y*(1+stride)+1:(y+1)*(1+stride)]
+    for x in range(0, stride, 3):
+        if row[x:x+3] == b"\xa5\x3a\x6e":   # the redraw colour, R/B unswapped
+            new_px += 1
+print(new_px)
+EOF
+)
+check "redrawn pixels are on screen" "yes" "$([ "${REDRAW_PX:-0}" -gt 100000 ] && echo yes || echo no)"
+pkill -f "$WORK/client redraw" 2>/dev/null
+sleep 1
+
+# And a forced repaint (`ctl render`) must produce exactly one more frame, then
+# settle again — proof the wakeup is a single frame, not a spin.
+"$BUILD/bin/kairo" ctl render --socket "$SOCK" >/dev/null
+sleep 1
+RENDER1=$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | grep -oE 'frames [0-9]+' | cut -d' ' -f2)
+sleep 2
+RENDER2=$("$BUILD/bin/kairo" ctl state --socket "$SOCK" | grep -oE 'frames [0-9]+' | cut -d' ' -f2)
+check "forced render composites a frame" "yes" \
+  "$([ -n "$RENDER1" ] && [ -n "$AFTER_REDRAW" ] && [ "$RENDER1" -gt "$AFTER_REDRAW" ] && echo yes || echo no)"
+check "renderer settles after a forced render" "yes" "$([ -n "$RENDER1" ] && [ "$RENDER1" = "${RENDER2:-}" ] && echo yes || echo no)"
+
 step "Shutdown"
 "$BUILD/bin/kairo" ctl quit --socket "$SOCK" >/dev/null 2>&1
 for _ in $(seq 1 40); do

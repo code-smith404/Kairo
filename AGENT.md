@@ -63,9 +63,15 @@ Nothing below is aspirational — each item was run:
   `kairo screenshot` rotated every pixel there (client `#3a6ea5` → `#a56e3a`,
   background `#0e1116` → `#16110e`); the format-aware code reproduces exact
   colours. This closes the old "channel-rotated colours" open question.
-- **Smoke suite: 56/56** (`bash scripts/smoke-test.sh`), including popup
-  checks, screenshot client-pixel/flat-colour checks, and exact-colour checks
-  that fail if a capture's channels are rotated.
+- **Damage-gated rendering** (headless-verified, not yet on DRM): composites
+  only on dirty frames; idle sends `frame_done` only. Honours wlroots'
+  `needs_frame` so idle screenshots still work. `kairo ctl state` reports
+  `frames N, dirty B`; `kairo ctl render` forces a repaint. Idle CPU
+  headless fell from ~24 to ~1 jiffy/5s.
+- **Smoke suite: 63/63** (`bash scripts/smoke-test.sh`), including popup
+  checks, screenshot client-pixel/flat-colour checks, exact-colour checks
+  that fail if a capture's channels are rotated, and idle/in-place-redraw
+  checks (a client repainting without resizing must still reach the screen).
 - **Logo**: purple glass prism, canonical at `assets/kairo-logo.svg`
   (also copied to `data/ui/logo.svg` + `data/ui/favicon.svg`; used in the
   settings rail, About page, README, `Icon=kairo` in
@@ -101,7 +107,7 @@ bash scripts/gen-protocols.sh /tmp/kairo-protocols
 export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin --prefix /tmp/kairo-build
 zig build test
-bash scripts/smoke-test.sh         # expect: 56 passed, 0 failed
+bash scripts/smoke-test.sh         # expect: 63 passed, 0 failed
 zig fmt --check src build.zig
 bash scripts/drm-test.sh           # real GPU only; fails loudly without /dev/dri
 ```
@@ -140,7 +146,7 @@ unwritable; the compositor falls back to that path too.
 ## Next steps, in order
 
 1. Build the remaining session pieces so Kairo can host a real login:
-   damage tracking / idle 0% CPU, working `kairo-bar` against a DRM session,
+   working `kairo-bar` against a DRM session,
    session lock, clipboard, notifications, server-side decorations,
    multi-monitor + hotplug, wallpaper.
 2. Register the self-hosted `kairo-gpu` runner on the Arch PC so the now-passing
@@ -161,7 +167,7 @@ unwritable; the compositor falls back to that path too.
 | `src/bar/` | `kairo-bar` layer-shell status bar (built-in 5×7 bitmap font) |
 | `src/settings/` + `data/ui/` | settings service + UI (logo in the rail/About) |
 | `assets/kairo-logo.svg` | canonical logo |
-| `scripts/smoke-test.sh` | 56-check headless suite |
+| `scripts/smoke-test.sh` | 63-check headless suite |
 | `scripts/drm-test.sh` | real-hardware test, 21 checks (`WLR_BACKENDS=drm`) |
 | `scripts/gen-protocols.sh` / `scripts/get-zig.sh` | protocol gen / pinned Zig fetch |
 | `.github/workflows/ci.yml` | hosted CI (green, headless only) |
