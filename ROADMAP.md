@@ -54,7 +54,8 @@ event loop, damage-tracked rendering.
 - [ ] Lock via ext-session-lock
 - [ ] Clipboard via wlr-data-control
 - [ ] Idle 0% CPU via damage tracking
-- [ ] Verified on DRM/KMS hardware (only headless has run)
+- [ ] Verified on DRM/KMS hardware (only headless has run; `scripts/drm-test.sh`
+      is ready and runs on a self-hosted runner, see `docs/CI.md`)
 
 Explicitly out of scope until after that: animations, blur, XWayland.
 

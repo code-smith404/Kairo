@@ -123,6 +123,7 @@ docs/           architecture, configuration, troubleshooting
 
 - [INSTALL.md](INSTALL.md) — install, upgrade, roll back, uninstall
 - [docs/BUILD.md](docs/BUILD.md) — building, including the opt-in compositor
+- [docs/CI.md](docs/CI.md) — what CI covers, and what needs real hardware
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module boundaries and data flow
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — every configuration key
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)

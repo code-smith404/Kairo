@@ -94,6 +94,11 @@ compositor.
   backend in a multi backend, which had silently skipped device creation.
 - Not implemented: bar, notification daemon, layer-shell, XWayland, and a
   DRM/KMS-tested session.
+- GitHub Actions: `ci.yml` builds and runs the unit and headless compositor
+  tests on ubuntu-22.04 (wlroots 0.15); `hardware.yml` runs the new
+  `scripts/drm-test.sh` on a self-hosted runner for real DRM/KMS coverage.
+  Hosted runners have no GPU, so they cannot substitute for that.
+- `scripts/get-zig.sh` lets CI and Arch installs use the same pinned toolchain.
 
 ### Fixed during development
 

@@ -1,0 +1,89 @@
+name: CI
+
+# Headless verification of Kairo on GitHub-hosted runners.
+#
+# IMPORTANT: a hosted runner is a VM with no GPU, no /dev/dri and no KMS. It
+# cannot exercise the DRM backend or real input devices. What it can do — and
+# what this workflow does — is build the project and run the compositor on the
+# wlroots headless backend with software rendering, which is where tiling,
+# input routing and the control socket are actually decided.
+#
+# Real-hardware testing lives in .github/workflows/hardware.yml and requires a
+# self-hosted runner. See docs/CI.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headless:
+    name: Build + headless compositor tests
+    # Pinned to 22.04 because its libwlroots-dev is 0.15.x, the series the
+    # compositor code is written against. Newer Ubuntu ships a different API.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config curl xz-utils \
+            libwlroots-dev libwayland-dev wayland-protocols wayland-utils \
+            libxkbcommon-dev libpixman-1-dev libseat-dev libdrm-dev
+
+      - name: Show library versions
+        run: pkg-config --modversion wlroots wayland-server xkbcommon pixman-1
+
+      - name: Install pinned Zig
+        id: zig
+        run: |
+          zig_bin="$(bash scripts/get-zig.sh)"
+          echo "$(dirname "$zig_bin")" >> "$GITHUB_PATH"
+          "$zig_bin" version
+
+      - name: Formatting
+        run: zig fmt --check src build.zig
+
+      - name: Build
+        run: zig build --prefix /tmp/kairo-build
+
+      - name: Unit tests
+        run: zig build test
+
+      - name: Generate Wayland protocol headers
+        run: bash scripts/gen-protocols.sh /tmp/kairo-protocols
+
+      - name: Headless compositor smoke test
+        run: bash scripts/smoke-test.sh
+        env:
+          ZIG_LOCAL_CACHE_DIR: /tmp/kairo-zig-cache
+          KAIRO_BUILD_PREFIX: /tmp/kairo-build
+          KAIRO_PROTOCOL_DIR: /tmp/kairo-protocols
+
+      - name: UI JavaScript syntax
+        run: node --check data/ui/app.js
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Kairo CI"
+            echo ""
+            echo "Runner: \`${{ runner.os }}\` (hosted, software rendering)"
+            echo "wlroots: \`$(pkg-config --modversion wlroots 2>/dev/null || echo n/a)\`"
+            echo ""
+            echo "The compositor ran on the **headless** backend. This does not"
+            echo "exercise DRM/KMS or real input devices."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -19,7 +19,10 @@ early Rust prototype whose layout/tag/input semantics informed `src/wm/`).
   clients live in /tmp; `scripts/smoke-test.sh` builds them. Anonymous C unions are reached through
   `shim.c`, not translate-c.
 - `data/` — default config, themes, UI, rofi theme, session file, systemd units.
-- `scripts/` — installer, uninstaller, upgrade, preview helper.
+- `scripts/` — installer, toolchain fetch, preview helper, headless smoke test,
+  real-hardware DRM test.
+- `.github/workflows/` — `ci.yml` (hosted, headless) and `hardware.yml`
+  (manual, self-hosted). See `docs/CI.md`; hosted runners have no GPU.
 
 ## Commands
 - `zig build` — builds the `kairo` CLI (no system deps).
@@ -29,10 +32,15 @@ early Rust prototype whose layout/tag/input semantics informed `src/wm/`).
   0.15 in this container; verified headless by `scripts/smoke-test.sh`.
 - `zig build -Dbar-bin` — kairo-bar; needs wayland-client and the generated
   client protocol headers from `scripts/gen-protocols.sh`.
+- `zig build -Dscreenshot-bin` — screenshot support for the `kairo` CLI.
+- `bash scripts/drm-test.sh` — real DRM/KMS test; only on a machine with /dev/dri.
 - `bash scripts/preview.sh` — build and serve settings UI on `$PORT`.
 - `zig fmt src build.zig` before committing.
 
 ## Rules
-- Compositor code cannot run in this workspace (no Wayland session). Never claim it was run.
+- The compositor CAN run here, but only on the headless backend. It has never run
+  on DRM/KMS hardware. Never claim hardware testing that did not happen, and
+  never claim a feature works from compilation alone.
+- `zig fmt` before committing; CI enforces `zig fmt --check`.
 - Settings/config/theme/CLI code must keep `zig build test` green.
 - Never overwrite user config without a timestamped backup; use `core/config.zig` save path.

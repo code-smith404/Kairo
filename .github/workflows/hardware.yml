@@ -1,0 +1,68 @@
+name: Hardware
+
+# Real-hardware verification, on a machine you own.
+#
+# GitHub-hosted runners have no GPU, so DRM/KMS can only be tested on a
+# self-hosted runner registered on a real machine with a display. Until such a
+# runner exists, this workflow is manual-only on purpose: a push-triggered job
+# would sit queued forever waiting for a runner that is not there.
+#
+# Setup steps are in docs/CI.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tty:
+        description: "TTY to run on (leave empty if the runner is on a spare VT)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  drm:
+    name: DRM/KMS + libinput
+    runs-on: [self-hosted, linux, x64, kairo-gpu]
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for a usable DRM device
+        id: gpu
+        run: |
+          if [ -z "$(ls -A /dev/dri 2>/dev/null)" ]; then
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::No /dev/dri device. This runner cannot test real hardware."
+            exit 1
+          fi
+          echo "found=yes" >> "$GITHUB_OUTPUT"
+          ls -l /dev/dri
+
+      - name: Install pinned Zig
+        run: |
+          zig_bin="$(bash scripts/get-zig.sh)"
+          echo "$(dirname "$zig_bin")" >> "$GITHUB_PATH"
+
+      - name: Generate protocol headers
+        run: bash scripts/gen-protocols.sh /tmp/kairo-protocols
+
+      - name: Build compositor
+        run: zig build -Dcompositor-bin --prefix "$RUNNER_TEMP/kairo-build"
+
+      - name: Run DRM smoke test
+        env:
+          KAIRO_BUILD_PREFIX: ${{ runner.temp }}/kairo-build
+          KAIRO_PROTOCOL_DIR: /tmp/kairo-protocols
+          KAIRO_TEST_TTY: ${{ inputs.tty }}
+        run: bash scripts/drm-test.sh
+
+      - name: Collect logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drm-logs
+          path: |
+            /tmp/kairo-drm-test/**
+          if-no-files-found: ignore
