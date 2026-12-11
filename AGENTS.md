@@ -17,7 +17,7 @@ early Rust prototype whose layout/tag/input semantics informed `src/wm/`).
 - `src/compositor/` — wlroots compositor. Builds only with `-Dcompositor-bin`
   (not in the default build) and needs generated protocol headers
   (`scripts/gen-protocols.sh`) plus wlroots 0.15+ headers. `scripts/smoke-test.sh`
-  is the headless verification (42 checks: globals, layer shell, bar, IPC, tiling, pointer hit
+  is the headless verification (56 checks: globals, layer shell, bar, IPC, tiling, pointer hit
   testing, click-to-focus, reordering, monocle, workspaces, clean shutdown). The test
   clients live in /tmp; `scripts/smoke-test.sh` builds them. Anonymous C unions are reached through
   `shim.c`, not translate-c.

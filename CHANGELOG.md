@@ -5,6 +5,21 @@ Semantic Versioning. Nothing is listed as working unless it has been run.
 
 ## [Unreleased]
 
+### Fixed
+
+- `kairo screenshot` no longer assumes every screencopy frame is XRGB8888. The
+  format the compositor advertises is now passed through to the buffer (a
+  requirement of `wlr-screencopy`; ARGB8888 used to be rewritten as XRGB8888)
+  and decoded per format: ARGB/XRGB store B,G,R, ABGR/XBGR store R,G,B. That
+  channel mix-up is what makes a capture look blue-skinned on GLES2 outputs
+  without `EXT_read_format_bgra`, and it is the suspected cause of the
+  "channel-rotated colours" seen in an earlier full-suite screenshot. Unknown
+  formats are refused with an error instead of being rendered wrong. The CLI
+  now reports the format it decoded (`saved … (1280x720, xrgb8888)`), and the
+  smoke suite asserts the client and background colours are not rotated.
+  Verified: unit tests for all four formats plus y-inversion, and live captures
+  on the headless pixman backend. Not yet observed on DRM/GLES2 hardware.
+
 ### Added
 
 - New Kairo logo: a luminous purple glass prism (redrawn as scalable vector art

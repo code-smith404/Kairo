@@ -23,6 +23,10 @@ const State = struct {
     width: u32 = 0,
     height: u32 = 0,
     stride: u32 = 0,
+    /// wl_shm format the compositor advertised for this frame. It is not
+    /// always XRGB8888: GLES2 outputs without EXT_read_format_bgra report
+    /// XBGR8888, and assuming XRGB there rotates the channels in the capture.
+    format: u32 = 0,
     y_invert: bool = false,
     done: bool = false,
     failed: bool = false,
@@ -62,6 +66,7 @@ fn frameBuffer(data: ?*anyopaque, frame: ?*c.struct_zwlr_screencopy_frame_v1, fo
     state.width = width;
     state.height = height;
     state.stride = stride;
+    state.format = format;
 
     const size = @as(usize, stride) * height;
     const fd = std.posix.memfd_create("kairo-shot", 0) catch {
@@ -83,8 +88,15 @@ fn frameBuffer(data: ?*anyopaque, frame: ?*c.struct_zwlr_screencopy_frame_v1, fo
 
     const pool = c.wl_shm_create_pool(state.shm, fd, @intCast(size));
     defer c.wl_shm_pool_destroy(pool);
-    const shm_format: u32 = if (format == 0) c.WL_SHM_FORMAT_XRGB8888 else format;
-    state.buffer = c.wl_shm_pool_create_buffer(pool, 0, @intCast(width), @intCast(height), @intCast(stride), shm_format);
+    // The protocol requires the buffer to carry exactly the advertised
+    // format; substituting XRGB8888 for ARGB8888 (both look like "0" in some
+    // wrappers) makes wlroots reject the copy with an invalid-buffer error.
+    if (!isShmArgbLayout(format)) {
+        std.log.err("screencopy advertised unsupported format 0x{x}", .{format});
+        state.failed = true;
+        return;
+    }
+    state.buffer = c.wl_shm_pool_create_buffer(pool, 0, @intCast(width), @intCast(height), @intCast(stride), format);
     if (state.buffer == null) {
         state.failed = true;
         return;
@@ -118,27 +130,35 @@ fn frameFailed(data: ?*anyopaque, frame: ?*c.struct_zwlr_screencopy_frame_v1) ca
     state.failed = true;
 }
 
-/// XRGB8888 bytes (B,G,R,X, possibly y-inverted) into top-down RGB.
-fn toRgb(alloc: std.mem.Allocator, state: *State) ![]u8 {
-    const stride = state.stride;
-    const rgb = try alloc.alloc(u8, @as(usize, state.width) * state.height * 3);
-    errdefer alloc.free(rgb);
-    var y: u32 = 0;
-    while (y < state.height) : (y += 1) {
-        const src_row: u32 = if (state.y_invert) state.height - 1 - y else y;
-        const src = state.map.?[src_row * stride ..];
-        const dst = rgb[@as(usize, y) * state.width * 3 ..][0 .. state.width * 3];
-        for (0..state.width) |x| {
-            dst[x * 3 + 0] = src[x * 4 + 2]; // R
-            dst[x * 3 + 1] = src[x * 4 + 1]; // G
-            dst[x * 3 + 2] = src[x * 4 + 0]; // B
-        }
-    }
-    return rgb;
+/// True for the four packed 32-bit formats a screencopy frame can advertise.
+fn isShmArgbLayout(format: u32) bool {
+    return kairo.png.packedFormat(format) != null;
 }
 
+/// Packed ARGB-layout bytes (possibly y-inverted) into top-down RGB.
+fn toRgb(alloc: std.mem.Allocator, state: *State) ![]u8 {
+    const format = kairo.png.packedFormat(state.format) orelse return error.UnsupportedFormat;
+    return kairo.png.packedToRgb(
+        alloc,
+        state.width,
+        state.height,
+        state.stride,
+        format,
+        state.y_invert,
+        state.map.?,
+    );
+}
+
+/// What a successful capture produced, so the CLI can report the pixel format
+/// the compositor chose instead of silently assuming XRGB8888.
+pub const Capture = struct {
+    width: u32,
+    height: u32,
+    format: kairo.png.PackedFormat,
+};
+
 /// Captures the first output and writes a PNG to `path`.
-pub fn capture(alloc: std.mem.Allocator, path: []const u8) !void {
+pub fn capture(alloc: std.mem.Allocator, path: []const u8) !Capture {
     const display = c.wl_display_connect(null) orelse return error.NoWaylandDisplay;
     defer c.wl_display_disconnect(display);
 
@@ -188,4 +208,10 @@ pub fn capture(alloc: std.mem.Allocator, path: []const u8) !void {
     var file = try std.fs.cwd().createFile(path, .{});
     defer file.close();
     try file.writeAll(png);
+
+    return .{
+        .width = state.width,
+        .height = state.height,
+        .format = kairo.png.packedFormat(state.format) orelse return error.UnsupportedFormat,
+    };
 }

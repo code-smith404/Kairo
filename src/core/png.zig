@@ -1,9 +1,137 @@
 //! Minimal PNG writer for kairo screenshot: 8-bit RGB, one zlib-compressed
 //! IDAT, no ancillary chunks. Pure Zig (std.compress.zlib), unit-tested.
+//!
+//! It also converts the packed 32-bit buffers that wlr-screencopy hands back
+//! into RGB, because the format the compositor picks is not always XRGB8888.
 
 const std = @import("std");
 
 const signature = [_]u8{ 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+
+/// Packed formats a screencopy frame can advertise. The `wl_shm` numbers are
+/// protocol constants, so they are repeated here rather than pulled from a C
+/// header: the core must stay buildable with no Wayland dependency.
+pub const PackedFormat = enum {
+    argb8888,
+    xrgb8888,
+    abgr8888,
+    xbgr8888,
+};
+
+pub const shm_argb8888: u32 = 0;
+pub const shm_xrgb8888: u32 = 1;
+pub const shm_abgr8888: u32 = 0x34324241;
+pub const shm_xbgr8888: u32 = 0x34324258;
+
+pub fn packedFormat(value: u32) ?PackedFormat {
+    return switch (value) {
+        shm_argb8888 => .argb8888,
+        shm_xrgb8888 => .xrgb8888,
+        shm_abgr8888 => .abgr8888,
+        shm_xbgr8888 => .xbgr8888,
+        else => null,
+    };
+}
+
+pub fn packedShmFormat(format: PackedFormat) u32 {
+    return switch (format) {
+        .argb8888 => shm_argb8888,
+        .xrgb8888 => shm_xrgb8888,
+        .abgr8888 => shm_abgr8888,
+        .xbgr8888 => shm_xbgr8888,
+    };
+}
+
+/// Converts a packed 32-bit buffer (stride bytes per row, rows top-down unless
+/// `y_invert`) into top-down RGB, 3 bytes per pixel.
+///
+/// ARGB/XRGB store bytes B,G,R,(A); ABGR/XBGR store R,G,B,(A). Assuming the
+/// former for the latter is what rotates the channels in captures from
+/// GLES2/DRM outputs.
+pub fn packedToRgb(
+    alloc: std.mem.Allocator,
+    width: u32,
+    height: u32,
+    stride: u32,
+    format: PackedFormat,
+    y_invert: bool,
+    map: []const u8,
+) ![]u8 {
+    if (width == 0 or height == 0) return error.EmptyImage;
+    if (@as(usize, stride) < @as(usize, width) * 4) return error.SizeMismatch;
+    if (map.len < @as(usize, stride) * @as(usize, height)) return error.SizeMismatch;
+
+    const rgb = try alloc.alloc(u8, @as(usize, width) * @as(usize, height) * 3);
+    errdefer alloc.free(rgb);
+    const swap = format == .argb8888 or format == .xrgb8888;
+    var y: u32 = 0;
+    while (y < height) : (y += 1) {
+        const src_row: u32 = if (y_invert) height - 1 - y else y;
+        const src = map[@as(usize, src_row) * @as(usize, stride) ..];
+        const dst = rgb[@as(usize, y) * width * 3 ..][0 .. width * 3];
+        for (0..width) |x| {
+            const px = src[x * 4 ..][0..4];
+            if (swap) {
+                dst[x * 3 + 0] = px[2]; // R
+                dst[x * 3 + 1] = px[1]; // G
+                dst[x * 3 + 2] = px[0]; // B
+            } else {
+                dst[x * 3 + 0] = px[0]; // R
+                dst[x * 3 + 1] = px[1]; // G
+                dst[x * 3 + 2] = px[2]; // B
+            }
+        }
+    }
+    return rgb;
+}
+
+test "packed formats round-trip through their wl_shm numbers" {
+    try std.testing.expectEqual(@as(?PackedFormat, .argb8888), packedFormat(0));
+    try std.testing.expectEqual(@as(?PackedFormat, .xrgb8888), packedFormat(1));
+    try std.testing.expectEqual(@as(?PackedFormat, .abgr8888), packedFormat(0x34324241));
+    try std.testing.expectEqual(@as(?PackedFormat, .xbgr8888), packedFormat(0x34324258));
+    try std.testing.expectEqual(@as(?PackedFormat, null), packedFormat(0x36314752));
+    for (std.enums.values(PackedFormat)) |format| {
+        try std.testing.expectEqual(format, packedFormat(packedShmFormat(format)).?);
+    }
+}
+
+test "packedToRgb honours channel order and y-inversion" {
+    const testing = std.testing;
+    // XRGB8888 in memory is B,G,R,X on little-endian.
+    const xrgb = [_]u8{ 0xa5, 0x6e, 0x3a, 0xff, 0x00, 0x00, 0xff, 0xff };
+    const a = try packedToRgb(testing.allocator, 2, 1, 8, .xrgb8888, false, &xrgb);
+    defer testing.allocator.free(a);
+    try testing.expectEqualSlices(u8, &.{ 0x3a, 0x6e, 0xa5, 0xff, 0x00, 0x00 }, a);
+
+    // ABGR8888 stores the same two pixels as R,G,B,A.
+    const abgr = [_]u8{ 0x3a, 0x6e, 0xa5, 0xff, 0xff, 0x00, 0x00, 0xff };
+    const b = try packedToRgb(testing.allocator, 2, 1, 8, .abgr8888, false, &abgr);
+    defer testing.allocator.free(b);
+    try testing.expectEqualSlices(u8, a, b);
+
+    // ARGB8888 has the same byte layout as XRGB8888.
+    const c1 = try packedToRgb(testing.allocator, 2, 1, 8, .argb8888, false, &xrgb);
+    defer testing.allocator.free(c1);
+    try testing.expectEqualSlices(u8, a, c1);
+    // XBGR8888 has the same byte layout as ABGR8888.
+    const c2 = try packedToRgb(testing.allocator, 2, 1, 8, .xbgr8888, false, &abgr);
+    defer testing.allocator.free(c2);
+    try testing.expectEqualSlices(u8, a, c2);
+
+    // y_invert flips rows, not channels.
+    const rows = [_]u8{ 0x00, 0x00, 0xff, 0xff, 0xa5, 0x6e, 0x3a, 0xff };
+    const e = try packedToRgb(testing.allocator, 1, 2, 4, .xrgb8888, true, &rows);
+    defer testing.allocator.free(e);
+    try testing.expectEqualSlices(u8, &.{ 0x3a, 0x6e, 0xa5, 0xff, 0x00, 0x00 }, e);
+}
+
+test "packedToRgb rejects buffers too small for the declared size" {
+    const testing = std.testing;
+    try testing.expectError(error.EmptyImage, packedToRgb(testing.allocator, 0, 4, 4, .xrgb8888, false, &.{}));
+    try testing.expectError(error.SizeMismatch, packedToRgb(testing.allocator, 4, 4, 8, .xrgb8888, false, &.{0} ** 128));
+    try testing.expectError(error.SizeMismatch, packedToRgb(testing.allocator, 4, 4, 16, .xrgb8888, false, &.{0} ** 16));
+}
 
 fn chunk(out: *std.ArrayList(u8), kind: *const [4]u8, data: []const u8) !void {
     var len_bytes: [4]u8 = undefined;

@@ -226,7 +226,15 @@ check "click outside dismisses the popup" "popups 0" "$("$BUILD/bin/kairo" ctl s
 check "client told the popup closed" "yes" "$(grep -q 'popup done' "$WORK/popup.log" && echo yes || echo no)"
 
 step "Screenshot (wlr-screencopy)"
-check "screenshot exits cleanly" "saved" "$("$BUILD/bin/kairo" screenshot "$WORK/shot.png" >/dev/null 2>&1 && echo saved || echo failed)"
+SHOT_LOG=$("$BUILD/bin/kairo" screenshot "$WORK/shot.png" 2>&1)
+check "screenshot exits cleanly" "saved" "$(echo "$SHOT_LOG" | grep -q '^saved ' && echo saved || echo failed)"
+SHOT_FMT=${SHOT_LOG##*, }
+SHOT_FMT=${SHOT_FMT%)}
+case "$SHOT_FMT" in
+  argb8888|xrgb8888|abgr8888|xbgr8888) SHOT_FMT_OK=yes ;;
+  *) SHOT_FMT_OK=no ;;
+esac
+check "screenshot reports a supported pixel format" "yes" "$SHOT_FMT_OK"
 check "screenshot file exists" "yes" "$([ -s "$WORK/shot.png" ] && echo yes || echo no)"
 SHOT_INFO=$(python3 - "$WORK/shot.png" <<'EOF' 2>/dev/null || echo unreadable
 import struct, sys, zlib, collections
@@ -253,7 +261,10 @@ for y in range(h):
         colors[px] += 1
         if px == b"\x3a\x6e\xa5":
             win_px += 1
-print(f"{w}x{h} win={win_px} colors={len(colors)}")
+rotated = colors.get(b"\xa5\x6e\x3a", 0)   # client colour with R/B swapped
+bg = colors.get(b"\x0e\x11\x16", 0)        # default kairo background
+bg_rotated = colors.get(b"\x16\x11\x0e", 0)
+print(f"{w}x{h} win={win_px} colors={len(colors)} rot={rotated} bg={bg} bgrot={bg_rotated}")
 EOF
 )
 check "PNG dimensions" "1280x720" "$(echo "$SHOT_INFO" | grep -o '^[0-9x]*')"
@@ -265,6 +276,15 @@ check "frame is not a single flat colour" "yes" "$([ "$(echo "$SHOT_INFO" | grep
 # The tiled window is 1264x634 of a 1280x720 frame, so the count is large.
 WIN_PX=$(echo "$SHOT_INFO" | grep -o 'win=[0-9]*' | cut -d= -f2)
 check "screenshot contains client pixels" "yes" "$([ "${WIN_PX:-0}" -gt 100000 ] && echo yes || echo no)"
+# Channel rotation is the bug that `kairo screenshot` used to have when a
+# compositor advertised XBGR8888/ABGR8888: the test client's 0x3a6ea5 then
+# decodes as 0xa56e3a. Assert the exact colour, not just "some pixels".
+ROT=$(echo "$SHOT_INFO" | grep -oE '(^| )rot=[0-9]+' | cut -d= -f2)
+check "client colour is not channel-rotated" "yes" "$([ "${ROT:-1}" -eq 0 ] && echo yes || echo no)"
+BG_PX=$(echo "$SHOT_INFO" | grep -oE '(^| )bg=[0-9]+' | cut -d= -f2)
+BGROT=$(echo "$SHOT_INFO" | grep -oE '(^| )bgrot=[0-9]+' | cut -d= -f2)
+check "background colour is not channel-rotated" "yes" \
+  "$([ "${BG_PX:-0}" -gt 1000 ] && [ "${BGROT:-1}" -eq 0 ] && echo yes || echo no)"
 
 step "Shutdown"
 "$BUILD/bin/kairo" ctl quit --socket "$SOCK" >/dev/null 2>&1

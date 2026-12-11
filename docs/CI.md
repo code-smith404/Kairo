@@ -105,7 +105,7 @@ export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build --prefix /tmp/kairo-build     # needs scripts/get-zig.sh first on Arch
 zig build test
 bash scripts/gen-protocols.sh /tmp/kairo-protocols
-bash scripts/smoke-test.sh              # expect "53 passed, 0 failed"
+bash scripts/smoke-test.sh              # expect "56 passed, 0 failed"
 bash scripts/drm-test.sh                # only on a machine with /dev/dri
 ```
 

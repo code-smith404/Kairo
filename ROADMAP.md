@@ -26,7 +26,7 @@ event loop, damage-tracked rendering.
 
 > Current state: `src/compositor/main.zig` boots on the wlroots headless backend
 > and tiles real xdg-shell clients with keyboard and pointer input
-> (`scripts/smoke-test.sh`, 53/53). Layer-shell with exclusive zones, a
+> (`scripts/smoke-test.sh`, 56/56). Layer-shell with exclusive zones, a
 > separate-process bar (`kairo-bar`), floating windows, fullscreen and
 > pointer move/resize grabs are implemented and headless-tested. Remaining
 > before it can host a session: DRM/KMS-tested output, damage tracking, and a
@@ -51,7 +51,10 @@ event loop, damage-tracked rendering.
 - [ ] Window decorations (server-side titlebars)
 - [x] Screenshot via screencopy (`kairo screenshot` writes a real PNG of the
       output; headless-tested, and the smoke test counts client-coloured pixels
-      in the capture, so it fails if texture compositing breaks)
+      in the capture, so it fails if texture compositing breaks). The capture
+      decodes whatever packed format the compositor advertises
+      (ARGB/XRGB/ABGR/XBGR) instead of assuming XRGB8888; unknown formats are
+      an error, not a rotated image
 - [x] Client surface textures composited (windows, popups and layer surfaces
       are projected with `wlr_matrix_project_box` against the output transform;
       the previous hand-built projection+translate+scale drew nothing visible,

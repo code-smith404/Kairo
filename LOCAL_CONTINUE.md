@@ -23,7 +23,7 @@ implemented and tested. Small commits with real messages, pushed to GitHub.
   against the output transform (the old hand-built matrix drew nothing).
 - `kairo screenshot` writes a real PNG via wlr-screencopy; the smoke test
   counts client-coloured pixels in captures.
-- Smoke suite: **53/53** (`bash scripts/smoke-test.sh`). Unit tests pass.
+- Smoke suite: **56/56** (`bash scripts/smoke-test.sh`). Unit tests pass.
   `zig fmt --check src build.zig` is clean.
 - GitHub Actions `ci.yml` is **green** on hosted runners (headless only —
   hosted runners have no GPU). First green run: commit `d62b180`.
@@ -32,9 +32,10 @@ implemented and tested. Small commits with real messages, pushed to GitHub.
   possible on my PC** — see `docs/CI.md` for runner registration.
 - Logo: purple glass prism (`assets/kairo-logo.svg`), used in the settings
   UI, favicon, About page, README, and installed as the hicolor app icon.
-- Known open question (not a confirmed bug): in the full-suite screenshot
-  some surfaces show channel-rotated colours, while a single-window session
-  renders perfectly. Uninvestigated.
+- Known open question (partly resolved): the channel-rotated colours in an
+  earlier full-suite screenshot came from `kairo screenshot` assuming XRGB8888;
+  the capture path is now format-aware and unit-tested, but the rotated case
+  has not been reproduced (the headless backend always advertises XRGB8888).
 - Installer has never been executed on Arch; only syntax-checked.
 
 ## Environment notes
@@ -57,7 +58,7 @@ bash scripts/gen-protocols.sh /tmp/kairo-protocols
 export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin
 zig build test
-bash scripts/smoke-test.sh         # expect 53 passed, 0 failed
+bash scripts/smoke-test.sh         # expect 56 passed, 0 failed
 bash scripts/drm-test.sh           # real GPU test, from a spare VT
 ```
 

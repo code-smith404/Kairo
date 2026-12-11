@@ -52,8 +52,9 @@ Nothing below is aspirational — each item was run:
   hand-built projection+translate+scale drew nothing visible; screenshot
   pixel sampling proved the fix, and the smoke suite counts client pixels
   so it cannot silently regress.
-- **Smoke suite: 53/53** (`bash scripts/smoke-test.sh`), including popup
-  checks and screenshot client-pixel/flat-colour checks.
+- **Smoke suite: 56/56** (`bash scripts/smoke-test.sh`), including popup
+  checks, screenshot client-pixel/flat-colour checks, and exact-colour checks
+  that fail if a capture's channels are rotated.
 - **Logo**: purple glass prism, canonical at `assets/kairo-logo.svg`
   (also copied to `data/ui/logo.svg` + `data/ui/favicon.svg`; used in the
   settings rail, About page, README, `Icon=kairo` in
@@ -71,9 +72,15 @@ Nothing below is aspirational — each item was run:
   `scripts/drm-test.sh` fails loudly without `/dev/dri`). Registration
   steps are in `docs/CI.md`. This is the top next step and can only happen
   on the user's Arch PC.
-- **Open question, not a confirmed bug**: in the full-suite screenshot
-  some surfaces showed channel-rotated colours, while a single-window
-  session rendered perfectly. Uninvestigated — do not claim it fixed.
+- **Open question, resolved in code, not on hardware**: earlier full-suite
+  screenshots showed channel-rotated colours. Root cause found in
+  `src/screenshot.zig`: it assumed every `wlr-screencopy` frame was XRGB8888,
+  but wlroots advertises XBGR8888 on GLES2 outputs without
+  `EXT_read_format_bgra`, and ARGB8888 was being rewritten as XRGB8888. The
+  capture path is now format-aware and unit-tested, and the smoke suite asserts
+  the client/background colours are exact. The headless backend here always
+  advertises XRGB8888, so the rotated case itself has still not been reproduced
+  — confirming it on DRM is part of the hardware test.
 - The Arch installer (`scripts/install.sh`) has been syntax-checked, not
   executed end-to-end on Arch.
 - Job logs on GitHub Actions return 403 unauthenticated; diagnosis relies
@@ -87,7 +94,7 @@ bash scripts/gen-protocols.sh /tmp/kairo-protocols
 export ZIG_LOCAL_CACHE_DIR=/tmp/kairo-zig-cache
 zig build -Dcompositor-bin -Dbar-bin -Dscreenshot-bin --prefix /tmp/kairo-build
 zig build test
-bash scripts/smoke-test.sh         # expect: 53 passed, 0 failed
+bash scripts/smoke-test.sh         # expect: 56 passed, 0 failed
 zig fmt --check src build.zig
 bash scripts/drm-test.sh           # real GPU only; fails loudly without /dev/dri
 ```

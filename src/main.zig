@@ -536,8 +536,8 @@ fn cmdScreenshot(alloc: std.mem.Allocator, args: []const []const u8) !u8 {
         break :blk try std.fmt.allocPrint(alloc, "kairo-shot-{d}.png", .{stamp});
     };
     const screenshot = @import("screenshot.zig");
-    try screenshot.capture(alloc, path);
-    try out().print("saved {s}\n", .{path});
+    const shot = try screenshot.capture(alloc, path);
+    try out().print("saved {s} ({d}x{d}, {s})\n", .{ path, shot.width, shot.height, @tagName(shot.format) });
     return 0;
 }
 
